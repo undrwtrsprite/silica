@@ -4,6 +4,10 @@
 
 Every migrated or rewritten class is listed below alongside release history.
 
+## v0.3.5 — Constant-Width Launcher Navigation Tabs
+
+- **Fixed navigation tab jitter (`RootView.TopNavBar`):** Reserved the `.semibold` active tab label width via a hidden `ZStack` spacer label so switching between tabs no longer shifts adjacent tabs (`Instances`, `Worlds`, etc.) horizontally.
+
 ## v0.3.4 — Beta 1.5_01 Grass Textures, Alpha Lighting Unblock & Pre-Beta 1.4 World Fixes
 
 - **Beta 1.5_01 black grass/dirt side fix (`McCompat`, `AsyncMesh`, `Hooks`, `Canonicalizer`):** Added `McCompat.isFancyGrass()` supporting `RenderBlocks.field_27406_a` alongside `RenderBlocks.fancyGrass` (plus canonicalizing `field_27406_a` -> `fancyGrass`) so tile `38` grass side overlays split into the alpha-tested cutout pass instead of painting opaque black over dirt sides in `b1.5_01`.

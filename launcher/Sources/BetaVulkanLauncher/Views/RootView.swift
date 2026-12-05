@@ -121,8 +121,14 @@ private struct TopNavBar: View {
         return Button {
             state.tab = tab
         } label: {
-            Text(tab.rawValue)
-                .font(.system(size: 13.5, weight: selected ? .semibold : .medium))
+            ZStack {
+                // Reserve semibold width so neighboring tabs never jitter horizontally on selection change.
+                Text(tab.rawValue)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .hidden()
+                Text(tab.rawValue)
+                    .font(.system(size: 13.5, weight: selected ? .semibold : .medium))
+            }
                 .foregroundStyle(selected ? Theme.text : Theme.dim)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)

@@ -24,12 +24,7 @@ import java.util.WeakHashMap;
 public final class AsyncMesh {
     private static final boolean SPLIT_ALPHA = !"false".equalsIgnoreCase(System.getProperty("betavk.splitAlpha", "true"));
     private static final boolean HAS_IS_CHUNK_LIT = dev.betavk.hooks.McCompat.hasField(WorldRenderer.class, "isChunkLit");
-    private static final boolean HAS_FANCY_GRASS = dev.betavk.hooks.McCompat.hasField(RenderBlocks.class, "fancyGrass");
     private static final boolean HAS_IS_BLOCK_CONTAINER = dev.betavk.hooks.McCompat.hasField(Block.class, "isBlockContainer");
-
-    private static final class FancyGrassFlag {
-        static boolean isOn() { return RenderBlocks.fancyGrass; }
-    }
 
     private static final class BlockContainerFlag {
         static boolean is(int id) { return Block.isBlockContainer[id]; }
@@ -389,7 +384,7 @@ public final class AsyncMesh {
                                 cap.startDrawingQuads();
                                 cap.setTranslationD(-w.posX, -w.posY, -w.posZ);
                             }
-                            boolean guardGrass = SPLIT_ALPHA && pass == 0 && HAS_FANCY_GRASS && FancyGrassFlag.isOn() && id == Block.grass.blockID;
+                            boolean guardGrass = SPLIT_ALPHA && pass == 0 && dev.betavk.hooks.McCompat.isFancyGrass() && id == Block.grass.blockID;
                             if (guardGrass && cap.rawBufferIndex + 512 >= cap.bufferSize - 32) {
                                 cap.draw();
                                 cap.isDrawing = true;

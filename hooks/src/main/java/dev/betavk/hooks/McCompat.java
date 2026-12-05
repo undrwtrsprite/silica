@@ -22,6 +22,7 @@ public final class McCompat {
             && hasMethod(net.minecraft.src.ColorizerFoliage.class, "getFoliageColorPine");
     public static final boolean HAS_ENUM_OPTIONS = hasClass(SRC + "EnumOptions");
     public static final boolean HAS_GUI_VIDEO_SETTINGS = hasClass(SRC + "GuiVideoSettings");
+    public static final boolean HAS_GUI_SELECT_WORLD = hasClass(SRC + "GuiSelectWorld");
     public static final boolean HAS_GUI_WORLD_SLOT = hasClass(SRC + "GuiWorldSlot");
     public static final boolean HAS_BLOCK_TALL_GRASS = hasClass(SRC + "BlockTallGrass");
     public static final boolean HAS_GUI_CHAT = hasClass(SRC + "GuiChat");
@@ -48,6 +49,10 @@ public final class McCompat {
     public static final boolean HAS_COLOR_MULTIPLIER = hasMethod(net.minecraft.src.Block.class, "colorMultiplier",
             net.minecraft.src.IBlockAccess.class, int.class, int.class, int.class);
     public static final boolean HAS_CANONICAL_WALK = hasField(net.minecraft.src.Entity.class, "distanceWalkedModified");
+    public static final boolean HAS_CHANGE_WORLD1 = hasMethod(net.minecraft.client.Minecraft.class, "changeWorld1", World.class);
+    public static final boolean HAS_NAMED_FANCY_GRASS = hasField(net.minecraft.src.RenderBlocks.class, "fancyGrass");
+    public static final boolean HAS_LEGACY_FANCY_GRASS = !HAS_NAMED_FANCY_GRASS
+            && hasField(net.minecraft.src.RenderBlocks.class, "field_27406_a");
     public static final boolean HAS_ITEM_NAME = hasMethod(net.minecraft.src.ItemStack.class, "getItemName");
     public static final boolean HAS_ITEM_SUBTYPES = hasMethod(net.minecraft.src.ItemStack.class, "getHasSubtypes");
     public static final boolean HAS_ITEM_DAMAGE_METHOD = hasMethod(net.minecraft.src.ItemStack.class, "getItemDamage");
@@ -121,6 +126,55 @@ public final class McCompat {
     private static boolean compatInvOpened;
     private static double compatStartX, compatStartZ, compatMoved;
 
+    /** Creates the appropriate singleplayer PlayerController (handling b1.3-demo's PlayerControllerDemo). */
+    public static net.minecraft.src.PlayerController createSingleplayerController(net.minecraft.client.Minecraft mc) throws Throwable {
+        try {
+            return new net.minecraft.src.PlayerControllerSP(mc);
+        } catch (IllegalStateException demoMode) {
+            // b1.3-demo throws "Invalid game mode" from PlayerControllerSP; use PlayerControllerDemo if present
+            Class<?> demo = Class.forName(SRC.replace('/', '.') + "PlayerControllerDemo");
+            return (net.minecraft.src.PlayerController) demo.getConstructor(net.minecraft.client.Minecraft.class).newInstance(mc);
+        }
+    }
+
+    /** Opens GuiSelectWorld when present, otherwise returns to the fallback parent screen (Infdev). */
+    public static net.minecraft.src.GuiScreen selectWorldScreen(net.minecraft.src.GuiScreen parent) {
+        return HAS_GUI_SELECT_WORLD ? SelectWorldFactory.create(parent) : parent;
+    }
+
+    private static final class SelectWorldFactory {
+        static net.minecraft.src.GuiScreen create(net.minecraft.src.GuiScreen parent) {
+            return new net.minecraft.src.GuiSelectWorld(parent);
+        }
+
+        static boolean isSelectWorld(net.minecraft.src.GuiScreen screen) {
+            return screen instanceof net.minecraft.src.GuiSelectWorld;
+        }
+    }
+
+    /** Clears the loaded world across pre-b1.3 / MCP v2.4 (func_6261_a) and standard builds (changeWorld1). */
+    public static void clearWorldCompat(net.minecraft.client.Minecraft mc) {
+        if (HAS_CHANGE_WORLD1) {
+            mc.changeWorld1(null);
+        } else {
+            LegacyClearWorld.clear(mc);
+        }
+        mc.thePlayer = null;
+    }
+
+    private static final class LegacyClearWorld {
+        private static final java.lang.reflect.Method METHOD;
+        static {
+            java.lang.reflect.Method m = null;
+            try { m = net.minecraft.client.Minecraft.class.getMethod("func_6261_a", World.class); } catch (Throwable ignored) {}
+            METHOD = m;
+        }
+        static void clear(net.minecraft.client.Minecraft mc) {
+            if (METHOD == null) return;
+            try { METHOD.invoke(mc, new Object[]{null}); } catch (Throwable t) { throw new RuntimeException(t); }
+        }
+    }
+
     /** Starts a singleplayer world across pre-b1.3 (String), b1.3..b1.7.3 (String,String,long), and experimental b1.8+ (String,String,WorldSettings). */
     public static void startWorldCompat(net.minecraft.client.Minecraft mc, String folder, String name, long seed) throws Throwable {
         if (HAS_WORLD_SETTINGS) {
@@ -166,6 +220,28 @@ public final class McCompat {
 
     public static int blockColorMultiplier(net.minecraft.src.Block b, net.minecraft.src.IBlockAccess access, int x, int y, int z) {
         return HAS_COLOR_MULTIPLIER ? ModernColor.get(b, access, x, y, z) : 0xFFFFFF;
+    }
+
+    public static boolean isFancyGrass() {
+        if (HAS_NAMED_FANCY_GRASS) return NamedFancyGrass.isOn();
+        return HAS_LEGACY_FANCY_GRASS && LegacyFancyGrass.isOn();
+    }
+
+    private static final class NamedFancyGrass {
+        static boolean isOn() { return net.minecraft.src.RenderBlocks.fancyGrass; }
+    }
+
+    private static final class LegacyFancyGrass {
+        private static final Field FIELD;
+        static {
+            Field f = null;
+            try { f = net.minecraft.src.RenderBlocks.class.getField("field_27406_a"); } catch (Throwable ignored) {}
+            FIELD = f;
+        }
+        static boolean isOn() {
+            if (FIELD == null) return false;
+            try { return FIELD.getBoolean(null); } catch (Throwable ignored) { return false; }
+        }
     }
 
     public static float entityWalkDistance(net.minecraft.src.Entity e) {
@@ -292,12 +368,7 @@ public final class McCompat {
             Opts.lodEnabled = true;
             Opts.lodChunks = 128;
             try {
-                try {
-                    mc.playerController = new net.minecraft.src.PlayerControllerSP(mc);
-                } catch (IllegalStateException demoMode) {
-                    Class<?> demo = Class.forName(SRC.replace('/', '.') + "PlayerControllerDemo");
-                    mc.playerController = (net.minecraft.src.PlayerController) demo.getConstructor(net.minecraft.client.Minecraft.class).newInstance(mc);
-                }
+                mc.playerController = createSingleplayerController(mc);
                 startWorldCompat(mc, "diag_world", "Diag", 12345L);
                 mc.displayGuiScreen(null);
             } catch (Throwable t) {
@@ -392,13 +463,7 @@ public final class McCompat {
             System.out.println("[compat] PASS UI screens & sliders initialized (fullscreen toggle=" + fsMs + " ms)");
             // Enter a world
             try {
-                try {
-                    mc.playerController = new net.minecraft.src.PlayerControllerSP(mc);
-                } catch (IllegalStateException demoMode) {
-                    // b1.3-demo throws "Invalid game mode" from PlayerControllerSP; use PlayerControllerDemo if present
-                    Class<?> demo = Class.forName(SRC.replace('/', '.') + "PlayerControllerDemo");
-                    mc.playerController = (net.minecraft.src.PlayerController) demo.getConstructor(net.minecraft.client.Minecraft.class).newInstance(mc);
-                }
+                mc.playerController = createSingleplayerController(mc);
                 startWorldCompat(mc, "compat_world", "Compat", 12345L);
                 mc.displayGuiScreen(null);
             } catch (Throwable t) {
@@ -447,11 +512,79 @@ public final class McCompat {
                     Opts.toggleSneak = false;
                     System.out.println("[compat] PASS in-world ticks=" + compatTicks + " seed=" + worldSeed(mc.theWorld)
                             + " moved=" + String.format("%.3f", compatMoved));
-                    mc.shutdown();
+                    clearWorldCompat(mc);
+                    mc.displayGuiScreen(new net.minecraft.src.GuiMainMenu());
                     compatStage = 2;
                 }
             }
+        } else if (compatStage == 2) {
+            if (mc.currentScreen instanceof net.minecraft.src.GuiMainMenu gm) {
+                compatStage = 3;
+                if (!hasButton(gm, 1)) {
+                    System.out.println("[compat] PASS GuiMainMenu demo skip");
+                    mc.shutdown();
+                    return;
+                }
+                // 1. Click Singleplayer (id=1) -> world selector / create screen -> Create/open world
+                clickButtonById(gm, 1);
+                if (HAS_GUI_SELECT_WORLD) {
+                    if (!SelectWorldFactory.isSelectWorld(mc.currentScreen)) {
+                        throw new AssertionError("Singleplayer did not open GuiSelectWorld: " + mc.currentScreen);
+                    }
+                    if (HAS_GUI_WORLD_SLOT) {
+                        clickButtonById(mc.currentScreen, 3); // Create New World -> GuiCreateWorld
+                        clickButtonById(mc.currentScreen, 0); // Create New World
+                    } else {
+                        clickButtonById(mc.currentScreen, 0); // Slot 1 (World1)
+                    }
+                } else {
+                    clickButtonById(mc.currentScreen, 0); // Infdev GuiCreateWorld slot 1 (World1)
+                }
+                if (mc.theWorld == null || mc.thePlayer == null || mc.currentScreen != null) {
+                    throw new AssertionError("Create/open world failed: world=" + mc.theWorld + " player=" + mc.thePlayer + " screen=" + mc.currentScreen);
+                }
+                // 2. Exit back to GuiMainMenu and click Resume (id=20)
+                clearWorldCompat(mc);
+                var gm2 = new net.minecraft.src.GuiMainMenu();
+                mc.displayGuiScreen(gm2);
+                clickButtonById(gm2, 20);
+                if (mc.theWorld == null || mc.thePlayer == null || mc.currentScreen != null) {
+                    throw new AssertionError("Resume failed: world=" + mc.theWorld + " player=" + mc.thePlayer + " screen=" + mc.currentScreen);
+                }
+                // 3. Guarded fallback when Resume targets a missing/broken world (must not crash with NPE on thePlayer.health)
+                String savedLast = Opts.lastWorld;
+                Opts.lastWorld = "__missing_world__";
+                clearWorldCompat(mc);
+                mc.displayGuiScreen(gm2);
+                Worlds.menuAction(gm2, new net.minecraft.src.GuiButton(20, 0, 0, ""));
+                Opts.lastWorld = savedLast;
+                boolean expectedFallback = HAS_GUI_SELECT_WORLD
+                        ? SelectWorldFactory.isSelectWorld(mc.currentScreen)
+                        : (mc.currentScreen == gm2);
+                if (mc.thePlayer != null || !expectedFallback) {
+                    throw new AssertionError("Missing Resume target did not fall back safely: " + mc.currentScreen);
+                }
+                System.out.println("[compat] PASS GuiMainMenu Singleplayer, Create & Resume (lastWorld=" + Opts.lastWorld + ")");
+                mc.shutdown();
+            }
         }
+    }
+
+    private static boolean hasButton(net.minecraft.src.GuiScreen s, int id) {
+        for (Object o : s.controlList) {
+            if (o instanceof net.minecraft.src.GuiButton b && b.id == id) return true;
+        }
+        return false;
+    }
+
+    private static void clickButtonById(net.minecraft.src.GuiScreen s, int id) {
+        for (Object o : s.controlList) {
+            if (o instanceof net.minecraft.src.GuiButton b && b.id == id) {
+                s.mouseClicked(b.xPosition + b.width / 2, b.yPosition + b.height / 2, 0);
+                return;
+            }
+        }
+        throw new AssertionError("Button id=" + id + " missing on " + s.getClass().getSimpleName());
     }
 
     private static void testNoButtonOverlap(net.minecraft.src.GuiScreen s) {

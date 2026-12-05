@@ -4,6 +4,12 @@
 
 Every migrated or rewritten class is listed below alongside release history.
 
+## v0.3.4 — Beta 1.5_01 Grass Textures, Alpha Lighting Unblock & Pre-Beta 1.4 World Fixes
+
+- **Beta 1.5_01 black grass/dirt side fix (`McCompat`, `AsyncMesh`, `Hooks`, `Canonicalizer`):** Added `McCompat.isFancyGrass()` supporting `RenderBlocks.field_27406_a` alongside `RenderBlocks.fancyGrass` (plus canonicalizing `field_27406_a` -> `fancyGrass`) so tile `38` grass side overlays split into the alpha-tested cutout pass instead of painting opaque black over dirt sides in `b1.5_01`.
+- **Alpha & Infdev "Saving chunks" hang fix (`WorldHooks`):** Prevented pre-Beta 1.2 `World.scheduleLightingUpdate_do`'s `while (lightingToUpdate.size() > 50000) updatingLighting()` emergency drain from spinning indefinitely when recursion depth hits the guard — caps depth cleanly at `8` and trims excess queued lighting entries past `50000`.
+- **Pre-Beta 1.4 world list, Resume fallback & Beta 1.8+ `startWorld` hooks (`Canonicalizer`, `PatchRegistry`, `PatchSet`, `Worlds`, `McCompat`):** Normalized the `GuiSlot` hierarchy (`func_22242_a` -> `drawSlot`) and added a runtime `slotDrawBridge` to fix `AbstractMethodError` on `b1.3_01` `GuiWorldSlot`; hardened `Worlds.menuAction` against failed/missing saves, demo controllers (`b1.3-demo`), and Infdev (`!HAS_GUI_SELECT_WORLD`) without dereferencing `thePlayer.health` when null; and added `PatchRegistry.atStartArgs` + `Worlds.startWorld3` so `Resume`, backups, and autosave work in `b1.8` / `b1.8.1`.
+
 ## v0.3.3 — Cross-Era Bugfixes & Clear Mod Compatibility Policy
 
 - **Experimental Beta 1.8 / 1.8.1 inventory, Creative, UI & controls fixes (`McCompat`, `Inventory`, `InventoryPlus`, `PickBlock`, `VideoScreen`, `Zoom`, `Controls`, `Keys`, `Hud`):** Dispatched `PlayerController.windowClick` vs `func_27174_a`, skipped custom drag/sort/key/wheel conveniences inside `GuiContainerCreative`, routed `GuiVideoSettings` `Done` through `parentGuiScreen` vs `field_22110_h` and `EntityRenderer.getFOVModifier(float, boolean)` vs `getFOVModifier(float)`, fixed `Keys.applySneak` + edge-tracked toggle sneak (`KeyBinding.field_35965_e`) without `handleKeyPress`, guarded `Sneak: Hold/Toggle` on `Keys.HAS_SNEAK` and aligned `Done` beside `Sneak` on 14-binding screens without overlapping Sensitivity/Invert, raised held-item HUD text above the XP/food bar (`HAS_WORLD_SETTINGS`), and supported Right Shift on double-click gather.

@@ -23,7 +23,6 @@ import net.minecraft.src.GuiMainMenu;
 import net.minecraft.src.GuiSelectWorld;
 import net.minecraft.src.GuiWorldSlot;
 import net.minecraft.src.NBTTagCompound;
-import net.minecraft.src.PlayerControllerSP;
 import net.minecraft.src.SaveFormatComparator;
 import net.minecraft.src.Tessellator;
 
@@ -69,6 +68,11 @@ public final class Worlds {
     /** atStart of Minecraft.startWorld(folder) on Alpha and early Beta (< b1.3). */
     public static void startWorld1(Minecraft mc, String folder) {
         startWorld(mc, folder, folder, 0L);
+    }
+
+    /** atStart of Minecraft.startWorld(folder, name, settings) on experimental b1.8+. */
+    public static void startWorld3(Minecraft mc, String folder, String name) {
+        startWorld(mc, folder, name, 0L);
     }
 
     /** atStart of Minecraft.startWorld(folder, name, seed). */
@@ -153,13 +157,28 @@ public final class Worlds {
     /** atStartCancelable of GuiMainMenu.actionPerformed. */
     public static boolean menuAction(GuiMainMenu gm, GuiButton b) {
         if (b.id != RESUME || !b.enabled) return false;
-        Level l = level(Opts.lastWorld);
+        String folder = Opts.lastWorld;
+        Level l = level(folder);
         Minecraft mc = gm.mc;
-        mc.playerController = new PlayerControllerSP(mc);
-        try {
-            McCompat.startWorldCompat(mc, Opts.lastWorld, l == null || l.name().isBlank() ? Opts.lastWorld : l.name(), 0L);
-        } catch (Throwable ignored) {}
-        mc.displayGuiScreen(null);
+        if (!folder.isEmpty() && new File(savesDir(), folder).isDirectory()) {
+            try {
+                mc.thePlayer = null;
+                mc.playerController = McCompat.createSingleplayerController(mc);
+                McCompat.startWorldCompat(mc, folder, l == null || l.name().isBlank() ? folder : l.name(), 0L);
+            } catch (Throwable t) {
+                System.err.println("[betavk] resume failed for " + folder + ": " + t);
+                t.printStackTrace();
+            }
+        }
+        if (mc.theWorld != null && mc.thePlayer != null) {
+            mc.displayGuiScreen(null);
+        } else {
+            // Avoid Minecraft.displayGuiScreen(null) reading thePlayer.health when theWorld != null and thePlayer == null.
+            if (mc.theWorld != null) {
+                try { McCompat.clearWorldCompat(mc); } catch (Throwable ignored) {}
+            }
+            mc.displayGuiScreen(McCompat.selectWorldScreen(gm));
+        }
         return true;
     }
 
@@ -194,6 +213,11 @@ public final class Worlds {
         gs.buttonRename.enabled = false;
         gs.buttonDelete.enabled = false;
         return true;
+    }
+
+    /** Bridge for pre-b1.4 prepared jars where GuiSlot kept func_22242_a abstract while GuiWorldSlot canonicalized to drawSlot. */
+    public static void slotDrawBridge(GuiWorldSlot slot, int index, int x, int y, int h, Tessellator t) {
+        slot.drawSlot(index, x, y, h, t);
     }
 
     /** atEnd of GuiWorldSlot.drawSlot: the seed on the free third line. */

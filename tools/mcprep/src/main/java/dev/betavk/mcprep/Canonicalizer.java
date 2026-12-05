@@ -803,10 +803,15 @@ final class Canonicalizer {
         if (mrcl != null) {
             aliasField(mrcl, map, "worldDir", "Ljava/io/File;");
         }
+        ClassNode guiSlot = classes.get("net/minecraft/src/GuiSlot");
+        if (guiSlot != null && !hasMethod(guiSlot, "drawSlot", "(IIIILnet/minecraft/src/Tessellator;)V")) {
+            MethodNode ds = findMethodByDesc(guiSlot, "(IIIILnet/minecraft/src/Tessellator;)V");
+            if (ds != null) renameHierarchyMethod(classes, map, guiSlot.name, ds.name, "(IIIILnet/minecraft/src/Tessellator;)V", "drawSlot");
+        }
         ClassNode gws = classes.get("net/minecraft/src/GuiWorldSlot");
         if (gws != null) {
             aliasField(gws, map, "parentWorldGui", "Lnet/minecraft/src/GuiSelectWorld;");
-            aliasMethod(gws, map, "drawSlot", "(IIIILnet/minecraft/src/Tessellator;)V", m -> true);
+            if (guiSlot == null) aliasMethod(gws, map, "drawSlot", "(IIIILnet/minecraft/src/Tessellator;)V", m -> true);
         }
         ClassNode gsw = classes.get("net/minecraft/src/GuiSelectWorld");
         if (gsw != null) {
@@ -1099,6 +1104,7 @@ final class Canonicalizer {
                 {"net/minecraft/src/RenderBlocks", "field_1771_b", "overrideBlockTexture"},
                 {"net/minecraft/src/RenderBlocks", "field_1774_c", "flipTexture"},
                 {"net/minecraft/src/RenderBlocks", "field_1773_d", "renderAllFaces"},
+                {"net/minecraft/src/RenderBlocks", "field_27406_a", "fancyGrass"},
                 {"net/minecraft/src/GameSettings", "field_6524_j", "skin"},
                 {"net/minecraft/src/MathHelper", "field_1653_a", "SIN_TABLE"},
                 {"net/minecraft/src/World", "field_9434_r", "worldAccesses"}

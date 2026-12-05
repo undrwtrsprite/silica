@@ -24,15 +24,19 @@ public final class WorldHooks {
     @SuppressWarnings("unchecked")
     public static boolean updatingLighting(World w) {
         if (!HAS_LIGHTING_TO_UPDATE) return false;
+        List queue = w.lightingToUpdate;
         if (HAS_LIGHTING_COUNTER) {
             if (w.lightingUpdatesCounter >= 50) return false;
             w.lightingUpdatesCounter++;
         } else {
-            if (legacyLightingCounter >= 50) return false;
+            if (legacyLightingCounter >= 8) {
+                // Pre-Beta 1.2 scheduleLightingUpdate_do spins while(size > 50000) updatingLighting(); trim excess if depth-capped.
+                if (queue.size() > 50000) queue.subList(50000, queue.size()).clear();
+                return false;
+            }
             legacyLightingCounter++;
         }
         try {
-            List queue = w.lightingToUpdate;
             boolean inGame = dev.betavk.hooks.McCompat.minecraft == null || dev.betavk.hooks.McCompat.minecraft.thePlayer != null;
             long deadline = (inGame && LIGHTING_BUDGET_NS > 0L) ? System.nanoTime() + LIGHTING_BUDGET_NS : Long.MAX_VALUE;
             int count = 500;

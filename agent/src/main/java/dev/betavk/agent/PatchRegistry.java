@@ -41,6 +41,25 @@ public final class PatchRegistry {
         return ClassLoader.getSystemClassLoader().getResource(res) != null;
     }
 
+    /** True when the named class declares the given method on the context/application classpath (without loading it). */
+    public static boolean hasMethod(String internalName, String name, String desc) {
+        String res = internalName + ".class";
+        ClassLoader ctx = Thread.currentThread().getContextClassLoader();
+        var url = ctx != null ? ctx.getResource(res) : null;
+        if (url == null) url = ClassLoader.getSystemClassLoader().getResource(res);
+        if (url == null) return false;
+        boolean[] found = new boolean[1];
+        try (var in = url.openStream()) {
+            new org.objectweb.asm.ClassReader(in).accept(new org.objectweb.asm.ClassVisitor(Opcodes.ASM9) {
+                @Override public org.objectweb.asm.MethodVisitor visitMethod(int access, String mName, String mDesc, String sig, String[] ex) {
+                    if (mName.equals(name) && mDesc.equals(desc)) found[0] = true;
+                    return null;
+                }
+            }, org.objectweb.asm.ClassReader.SKIP_CODE | org.objectweb.asm.ClassReader.SKIP_DEBUG | org.objectweb.asm.ClassReader.SKIP_FRAMES);
+        } catch (Throwable ignored) {}
+        return found[0];
+    }
+
     public ClassPatch on(String internalName) {
         return byClass.computeIfAbsent(internalName, n -> new ClassPatch(n, touched));
     }
@@ -128,13 +147,19 @@ public final class PatchRegistry {
 
         /** Calls hook(this, args...) at the start of the method. A void hook only observes. */
         public ClassPatch atStart(String method, String desc, String hookOwner, String hookName) {
-            steps.add(cn -> forEach(cn, method, desc, m -> insertStart(m, hookOwner, hookName, false)));
+            steps.add(cn -> forEach(cn, method, desc, m -> insertStart(m, hookOwner, hookName, false, Integer.MAX_VALUE)));
+            return this;
+        }
+
+        /** Calls hook(this, args[0..argCount-1]) at the start of the method, ignoring trailing version-specific args. */
+        public ClassPatch atStartArgs(String method, String desc, int argCount, String hookOwner, String hookName) {
+            steps.add(cn -> forEach(cn, method, desc, m -> insertStart(m, hookOwner, hookName, false, argCount)));
             return this;
         }
 
         /** Calls boolean hook(this, args...) at the start; when it returns true the method returns at once (void methods only). */
         public ClassPatch atStartCancelable(String method, String desc, String hookOwner, String hookName) {
-            steps.add(cn -> forEach(cn, method, desc, m -> insertStart(m, hookOwner, hookName, true)));
+            steps.add(cn -> forEach(cn, method, desc, m -> insertStart(m, hookOwner, hookName, true, Integer.MAX_VALUE)));
             return this;
         }
 
@@ -307,6 +332,10 @@ public final class PatchRegistry {
         }
 
         private InsnList loadSelfAndArgs(MethodNode m) {
+            return loadSelfAndArgs(m, Integer.MAX_VALUE);
+        }
+
+        private InsnList loadSelfAndArgs(MethodNode m, int maxArgs) {
             InsnList l = new InsnList();
             int slot = 0;
             boolean isStatic = (m.access & Opcodes.ACC_STATIC) != 0;
@@ -314,7 +343,10 @@ public final class PatchRegistry {
                 l.add(new VarInsnNode(Opcodes.ALOAD, 0));
                 slot = 1;
             }
-            for (Type t : Type.getArgumentTypes(m.desc)) {
+            Type[] args = Type.getArgumentTypes(m.desc);
+            int limit = Math.min(maxArgs, args.length);
+            for (int i = 0; i < limit; i++) {
+                Type t = args[i];
                 l.add(new VarInsnNode(t.getOpcode(Opcodes.ILOAD), slot));
                 slot += t.getSize();
             }
@@ -322,17 +354,23 @@ public final class PatchRegistry {
         }
 
         private String hookDesc(MethodNode m, String returns) {
+            return hookDesc(m, returns, Integer.MAX_VALUE);
+        }
+
+        private String hookDesc(MethodNode m, String returns, int maxArgs) {
             StringBuilder sb = new StringBuilder("(");
             if ((m.access & Opcodes.ACC_STATIC) == 0) sb.append('L').append(owner).append(';');
-            for (Type t : Type.getArgumentTypes(m.desc)) sb.append(t.getDescriptor());
+            Type[] args = Type.getArgumentTypes(m.desc);
+            int limit = Math.min(maxArgs, args.length);
+            for (int i = 0; i < limit; i++) sb.append(args[i].getDescriptor());
             return sb.append(')').append(returns).toString();
         }
 
-        private int insertStart(MethodNode m, String hookOwner, String hookName, boolean cancelable) {
-            InsnList l = loadSelfAndArgs(m);
+        private int insertStart(MethodNode m, String hookOwner, String hookName, boolean cancelable, int maxArgs) {
+            InsnList l = loadSelfAndArgs(m, maxArgs);
             if (cancelable) {
                 Type ret = Type.getReturnType(m.desc);
-                l.add(new MethodInsnNode(Opcodes.INVOKESTATIC, hookOwner, hookName, hookDesc(m, "Z"), false));
+                l.add(new MethodInsnNode(Opcodes.INVOKESTATIC, hookOwner, hookName, hookDesc(m, "Z", maxArgs), false));
                 LabelNode go = new LabelNode();
                 l.add(new JumpInsnNode(Opcodes.IFEQ, go));
                 // when the hook says so the method returns at once: nothing for void, the default value (0, false, null) otherwise
@@ -350,7 +388,7 @@ public final class PatchRegistry {
                 l.add(early);
                 l.add(go);
             } else {
-                l.add(new MethodInsnNode(Opcodes.INVOKESTATIC, hookOwner, hookName, hookDesc(m, "V"), false));
+                l.add(new MethodInsnNode(Opcodes.INVOKESTATIC, hookOwner, hookName, hookDesc(m, "V", maxArgs), false));
             }
             m.instructions.insert(l);
             return 1;

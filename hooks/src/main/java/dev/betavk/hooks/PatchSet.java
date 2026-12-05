@@ -218,6 +218,9 @@ public final class PatchSet implements dev.betavk.agent.PatchSet {
         r.on(mcc)
                 .atStart("?startWorld", "(Ljava/lang/String;Ljava/lang/String;J)V", wd, "startWorld")
                 .atStart("?startWorld", "(Ljava/lang/String;)V", wd, "startWorld1");
+        if (PatchRegistry.hasClass(SRC + "WorldSettings")) {
+            r.on(mcc).atStartArgs("?startWorld", "(Ljava/lang/String;Ljava/lang/String;L" + SRC + "WorldSettings;)V", 2, wd, "startWorld3");
+        }
         r.on(SRC + "GuiMainMenu")
                 .atEnd("initGui", "()V", wd, "menuInit")
                 .atStartCancelable("actionPerformed", "(L" + SRC + "GuiButton;)V", wd, "menuAction");
@@ -226,7 +229,11 @@ public final class PatchSet implements dev.betavk.agent.PatchSet {
                     .atEnd("?loadSaves", "()V", wd, "selectSort")
                     .atEnd("initGui", "()V", wd, "selectInit")
                     .atStartCancelable("actionPerformed", "(L" + SRC + "GuiButton;)V", wd, "selectAction");
-            r.on(SRC + "GuiWorldSlot").atEnd("drawSlot", "(IIIIL" + SRC + "Tessellator;)V", wd, "slotSeed");
+            var gws = r.on(SRC + "GuiWorldSlot").atEnd("drawSlot", "(IIIIL" + SRC + "Tessellator;)V", wd, "slotSeed");
+            if (PatchRegistry.hasMethod(SRC + "GuiSlot", "func_22242_a", "(IIIIL" + SRC + "Tessellator;)V")
+                    && !PatchRegistry.hasMethod(SRC + "GuiWorldSlot", "func_22242_a", "(IIIIL" + SRC + "Tessellator;)V")) {
+                gws.addMethod("func_22242_a", "(IIIIL" + SRC + "Tessellator;)V", wd, "slotDrawBridge");
+            }
         }
         if (PatchRegistry.hasClass(SRC + "BlockBed") && PatchRegistry.hasClass(SRC + "EnumStatus")) {
             String sleep = "(III)L" + SRC + "EnumStatus;";

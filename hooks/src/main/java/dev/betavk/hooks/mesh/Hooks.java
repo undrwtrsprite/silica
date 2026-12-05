@@ -179,12 +179,7 @@ public final class Hooks {
         }
     }
 
-    private static final boolean HAS_FANCY_GRASS = dev.betavk.hooks.McCompat.hasField(RenderBlocks.class, "fancyGrass");
     private static final boolean HAS_AO = dev.betavk.hooks.McCompat.hasField(RenderBlocks.class, "enableAO");
-
-    private static final class FancyGrassFlag {
-        static boolean isOn() { return RenderBlocks.fancyGrass; }
-    }
 
     private static final class AoGrass {
         static boolean isEnabled(RenderBlocks rb) { return rb.enableAO; }
@@ -227,7 +222,7 @@ public final class Hooks {
         if (mode != 1 && fastBlockId(rb.blockAccess, bx + dx, by - 1, bz + dz) != 2) {
             return false;
         }
-        if (HAS_FANCY_GRASS && FancyGrassFlag.isOn()) {
+        if (dev.betavk.hooks.McCompat.isFancyGrass()) {
             if (tex == 3) return true;   // skip dirt face 3; Beta immediately follows with tinted side overlay 38
             drawSideFace(rb, side, b, x, y, z, 0);
             return true;

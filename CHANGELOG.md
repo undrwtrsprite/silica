@@ -4,6 +4,10 @@
 
 Every migrated or rewritten class is listed below alongside release history.
 
+## v0.3.6 — Apple Silicon Pro/Max/Ultra Chip Detection & Telemetry Fallbacks
+
+- **Detailed chip reporting (`Telemetry`, `api/players.js`):** Added `Pro`, `Max`, and `Ultra` tier parsing across `M1`–`M5` and future `M6`+ Apple Silicon chips, added fallback detection via Metal (`MTLCreateSystemDefaultDevice()?.name`) and IOKit `IOPlatformExpertDevice` (`product-name`, `platform-name` SoC IDs, `compatible`) when `machdep.cpu.brand_string` omits the chip model, and separated virtualized environments (`Apple Silicon VM`) and `Intel` from the generic fallback.
+
 ## v0.3.5 — Constant-Width Launcher Navigation Tabs
 
 - **Fixed navigation tab jitter (`RootView.TopNavBar`):** Reserved the `.semibold` active tab label width via a hidden `ZStack` spacer label so switching between tabs no longer shifts adjacent tabs (`Instances`, `Worlds`, etc.) horizontally.

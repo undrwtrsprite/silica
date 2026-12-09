@@ -1,4 +1,6 @@
 import Foundation
+import IOKit
+import Metal
 
 /// Privacy-safe anonymous telemetry heartbeat.
 /// Sends only a random local UUID plus anonymous state/runtime fields (`state`, `backend`, `version`, `chip`, `macos`)
@@ -30,14 +32,109 @@ final class Telemetry {
         macosMajor = "macOS \(ProcessInfo.processInfo.operatingSystemVersion.majorVersion)"
     }
 
-    private static func detectChipFamily() -> String {
+    private static let brandRegex = try! NSRegularExpression(
+        pattern: #"\b(M[1-9][0-9]?)(?:\s+(Pro|Max|Ultra))?\b"#,
+        options: [.caseInsensitive]
+    )
+
+    private static let platformChipMap: [String: String] = [
+        "t8103": "M1",
+        "t6000": "M1 Pro",
+        "t6001": "M1 Max",
+        "t6002": "M1 Ultra",
+        "t8112": "M2",
+        "t6020": "M2 Pro",
+        "t6021": "M2 Max",
+        "t6022": "M2 Ultra",
+        "t8122": "M3",
+        "t6030": "M3 Pro",
+        "t6031": "M3 Max",
+        "t6034": "M3 Max",
+        "t6032": "M3 Ultra",
+        "t8132": "M4",
+        "t6040": "M4 Pro",
+        "t6041": "M4 Max",
+        "t8142": "M5",
+    ]
+
+    internal static func parseChipBrand(_ raw: String) -> String? {
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return nil }
+        let ns = s as NSString
+        guard let m = brandRegex.firstMatch(in: s, range: NSRange(location: 0, length: ns.length)) else {
+            return nil
+        }
+        let gen = ns.substring(with: m.range(at: 1)).uppercased()
+        if m.range(at: 2).location != NSNotFound {
+            let tier = ns.substring(with: m.range(at: 2)).capitalized
+            return "\(gen) \(tier)"
+        }
+        return gen
+    }
+
+    internal static func mapPlatformName(_ raw: String) -> String? {
+        let key = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return platformChipMap[key]
+    }
+
+    private static func sysctlString(_ name: String) -> String? {
         var size = 0
-        sysctlbyname("machdep.cpu.brand_string", nil, &size, nil, 0)
-        guard size > 0 else { return "Apple Silicon" }
+        guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return nil }
         var buf = [CChar](repeating: 0, count: size)
-        sysctlbyname("machdep.cpu.brand_string", &buf, &size, nil, 0)
-        let brand = String(cString: buf)
-        for gen in ["M5", "M4", "M3", "M2", "M1"] where brand.contains(gen) { return gen }
+        guard sysctlbyname(name, &buf, &size, nil, 0) == 0 else { return nil }
+        return String(cString: buf)
+    }
+
+    private static func iokitStrings(forProperty key: String, on service: io_registry_entry_t) -> [String] {
+        guard let raw = IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() else {
+            return []
+        }
+        if let str = raw as? String {
+            return [str]
+        }
+        if let data = raw as? Data {
+            return data.split(separator: 0).compactMap { String(bytes: $0, encoding: .utf8) }.filter { !$0.isEmpty }
+        }
+        return []
+    }
+
+    private static func detectIOKitChip() -> (chip: String?, isVirtual: Bool) {
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"))
+        guard service != IO_OBJECT_NULL else { return (nil, false) }
+        defer { IOObjectRelease(service) }
+
+        var isVirtual = false
+        for key in ["product-name", "platform-name", "compatible"] {
+            for val in iokitStrings(forProperty: key, on: service) {
+                if let parsed = parseChipBrand(val) ?? mapPlatformName(val) {
+                    return (parsed, false)
+                }
+                let lower = val.lowercased()
+                if lower.contains("virtual") || lower.contains("paravirtual") || lower.contains("vma2") {
+                    isVirtual = true
+                }
+            }
+        }
+        return (nil, isVirtual)
+    }
+
+    internal static func detectChipFamily() -> String {
+        let brand = sysctlString("machdep.cpu.brand_string")
+        if let brand, let parsed = parseChipBrand(brand) { return parsed }
+
+        let metalName = MTLCreateSystemDefaultDevice()?.name
+        if let metalName, let parsed = parseChipBrand(metalName) { return parsed }
+
+        let ioResult = detectIOKitChip()
+        if let ioChip = ioResult.chip { return ioChip }
+
+        let combinedLower = [brand, metalName].compactMap { $0?.lowercased() }.joined(separator: " ")
+        if ioResult.isVirtual || combinedLower.contains("virtual") || combinedLower.contains("paravirtual") {
+            return "Apple Silicon VM"
+        }
+        if let brand, brand.lowercased().contains("intel") {
+            return "Intel"
+        }
         return "Apple Silicon"
     }
 

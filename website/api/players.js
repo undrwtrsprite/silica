@@ -14,7 +14,8 @@ const MAX_POST_PER_ID = 15;
 const MAX_POST_PER_IP = 30;
 const MAX_GET_PER_IP = 60;
 const MAX_BODY_BYTES = 1024;
-const ALLOWED_CHIPS = new Set(['M1', 'M2', 'M3', 'M4', 'M5', 'Apple Silicon']);
+const CHIP_RE = /^(?:Apple\s+)?(M[1-9]\d?)(?:\s+(Pro|Max|Ultra))?$/i;
+const EXTRA_CHIPS = new Set(['Apple Silicon', 'Apple Silicon VM', 'Intel']);
 const VERSION_RE = /^v?\d{1,3}\.\d{1,3}(?:\.\d{1,3})?(?:-[a-zA-Z0-9.]{1,12})?$/;
 const GAME_VERSION_RE = /^(?:[ab]\d\.\d+(?:\.\d+)?(?:_[0-9]{2}|-[a-zA-Z0-9._-]{1,12})?|inf-[0-9]{8}(?:-[0-9]{4})?|in-[0-9]{6}(?:-[0-9]+)?|custom)$/;
 
@@ -34,8 +35,13 @@ function cleanId(raw) {
 
 function cleanChip(raw) {
   if (typeof raw !== 'string') return null;
-  const s = raw.trim();
-  return ALLOWED_CHIPS.has(s) ? s : null;
+  const s = raw.trim().replace(/\s+/g, ' ');
+  if (EXTRA_CHIPS.has(s)) return s;
+  const m = CHIP_RE.exec(s);
+  if (!m) return null;
+  const gen = m[1].toUpperCase();
+  const tier = m[2] ? ` ${m[2][0].toUpperCase()}${m[2].slice(1).toLowerCase()}` : '';
+  return `${gen}${tier}`;
 }
 
 function cleanVersion(raw) {

@@ -51,6 +51,8 @@ enum AppPaths {
     static var gameDir: URL { support.appendingPathComponent("game", isDirectory: true) }
     static var backups: URL { support.appendingPathComponent("backups", isDirectory: true) }
     static var benchmarks: URL { support.appendingPathComponent("benchmarks", isDirectory: true) }
+    static var hotfixStage: URL { support.appendingPathComponent("hotfix-stage", isDirectory: true) }
+    static var stagedUpdateDir: URL { support.appendingPathComponent("staged-update", isDirectory: true) }
     static var settingsFile: URL { support.appendingPathComponent("settings.json") }
 
     /// The game build (our jars, the patch agent and the preparation tool: no Mojang code) shipped inside the app by build_app.sh.

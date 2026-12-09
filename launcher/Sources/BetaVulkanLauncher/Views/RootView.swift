@@ -161,6 +161,7 @@ private struct TopNavBar: View {
 
 private struct UpdateToast: View {
     @EnvironmentObject private var updates: UpdateManager
+    @EnvironmentObject private var hotfixes: StageHotfixManager
     @EnvironmentObject private var runner: GameRunner
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -171,10 +172,18 @@ private struct UpdateToast: View {
                     Button("Later") { updates.dismissPrompt() }.buttonStyle(SecondaryButtonStyle())
                     Button("Details") { updates.presentPrompt() }.buttonStyle(PrimaryButtonStyle())
                 }
+            } else if let hv = hotfixes.recentToastVersion {
+                toast(
+                    title: "Engine hotfix v\(hv.description) ready",
+                    detail: hotfixes.recentToastSummary ?? "Applies on next game launch."
+                ) {
+                    Button("OK") { hotfixes.dismissToast() }.buttonStyle(SecondaryButtonStyle())
+                }
             }
         }
         .animation(reduceMotion ? nil : LauncherMotion.change, value: updates.status)
         .animation(reduceMotion ? nil : LauncherMotion.change, value: updates.bannerDismissed)
+        .animation(reduceMotion ? nil : LauncherMotion.change, value: hotfixes.recentToastVersion)
         .animation(reduceMotion ? nil : LauncherMotion.change, value: runner.isRunning)
     }
 

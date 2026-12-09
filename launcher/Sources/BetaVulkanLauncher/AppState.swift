@@ -56,6 +56,7 @@ final class AppState: ObservableObject {
 
     let install = InstallManager()
     let updates = UpdateManager()
+    let hotfixes = StageHotfixManager()
     let runner = GameRunner()
     let jars = JarLibrary()
     let instances = InstanceStore()
@@ -68,7 +69,8 @@ final class AppState: ObservableObject {
     init() {
         settings = Settings.load()
         instances.syncLegacyJars(jars)
-        wizardOpen = !(install.baseReady && GameRunner.stageConfig(settings.stageDir) != nil)
+        let bootStageDir = hotfixes.resolvedStageDir(configured: settings.stageDir)
+        wizardOpen = !(install.baseReady && GameRunner.stageConfig(bootStageDir) != nil)
         refreshWorlds()
         benchRuns = BenchmarkStore.runs()
         if let demo = ProcessInfo.processInfo.environment["SILICA_DEMO_PLAYER"] {
@@ -77,7 +79,14 @@ final class AppState: ObservableObject {
             loadAccounts()
             activateActiveAccount()
         }
-        if install.ready && stageReady { Task { [self] in await jars.recheckStale(stageDir: settings.stageDir, java: install.javaPath) } }
+        if install.ready && stageReady { Task { [self] in await jars.recheckStale(stageDir: activeStageDir, java: install.javaPath) } }
+        updates.onBackgroundCheck = { [weak self] in
+            guard let self else { return }
+            let applied = await self.hotfixes.checkAndApply()
+            if applied, self.install.ready, self.stageReady {
+                await self.jars.recheckStale(stageDir: self.activeStageDir, java: self.install.javaPath)
+            }
+        }
         telemetry.start(enabled: settings.shareAnonymousCount != false, playing: runner.isRunning, backend: activeSettings.backend.rawValue, gameVersion: telemetryGameVersion)
         runner.$isRunning.sink { [weak self] running in
             guard let self else { return }
@@ -91,6 +100,15 @@ final class AppState: ObservableObject {
             self.telemetry.update(enabled: next.shareAnonymousCount != false, playing: self.runner.isRunning, backend: eff.backend.rawValue, gameVersion: gv)
             self.updates.setAutoCheckEnabled(next.checkForUpdates != false)
         }.store(in: &telemetryCancellables)
+        instances.$instances.sink { [weak self] list in
+            guard let self else { return }
+            let inst = list.first(where: { $0.id == self.settings.instanceID })
+                ?? list.first(where: { $0.isDefault })
+                ?? GameInstance(id: GameInstance.defaultID, name: "Beta 1.7.3", jarID: nil, created: Date())
+            let eff = self.instances.effectiveSettings(self.settings, for: inst)
+            let gv = inst.jarID != nil ? "custom" : inst.effectiveVersionID
+            self.telemetry.update(enabled: self.settings.shareAnonymousCount != false, playing: self.runner.isRunning, backend: eff.backend.rawValue, gameVersion: gv)
+        }.store(in: &telemetryCancellables)
     }
 
     private var telemetryGameVersion: String {
@@ -98,7 +116,12 @@ final class AppState: ObservableObject {
     }
 
     var activeInstance: GameInstance { instances.instance(for: settings.instanceID) }
-    var activeSettings: Settings { instances.effectiveSettings(settings, for: activeInstance) }
+    var activeStageDir: String { hotfixes.resolvedStageDir(configured: settings.stageDir) }
+    var activeSettings: Settings {
+        var s = instances.effectiveSettings(settings, for: activeInstance)
+        s.stageDir = hotfixes.resolvedStageDir(configured: s.stageDir)
+        return s
+    }
     var activeGameDir: String { instances.gameDir(for: activeInstance, defaultDir: settings.gameDir, jars: jars) }
 
     func selectInstance(_ id: String) {
@@ -107,7 +130,7 @@ final class AppState: ObservableObject {
         refreshWorlds()
     }
 
-    var stageReady: Bool { GameRunner.stageConfig(settings.stageDir) != nil }
+    var stageReady: Bool { GameRunner.stageConfig(activeStageDir) != nil }
     var canPlay: Bool { player?.isValid == true && install.baseReady && stageReady && !runner.isRunning && !benchBusy }
 
     /// Signs in with Microsoft and saves the account; it becomes the active one. Used both for the first account and for "Add account".
@@ -279,7 +302,7 @@ final class AppState: ObservableObject {
         Task { [self] in
             var jarID: String? = nil
             if let customJarURL {
-                guard let added = await jars.importJar(customJarURL, stageDir: settings.stageDir, java: install.javaPath, official: install) else { return }
+                guard let added = await jars.importJar(customJarURL, stageDir: activeStageDir, java: install.javaPath, official: install) else { return }
                 jarID = added.id
                 wizardJarID = added.id
             }
@@ -304,7 +327,7 @@ final class AppState: ObservableObject {
 
     func setUp(source: InstallManager.ClientSource, thenAdd jar: URL? = nil) {
         guard let player, player.isValid, !install.busy else { return }
-        install.stageDir = settings.stageDir
+        install.stageDir = activeStageDir
         install.clientSource = source
         if case .local = source {
             install.client = .pending

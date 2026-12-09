@@ -28,6 +28,7 @@ enum Snapshots {
                 .environmentObject(state.jars)
                 .environmentObject(state.instances)
                 .environmentObject(state.updates)
+                .environmentObject(state.hotfixes)
                 .environmentObject(state.versions)
                 .environment(\.colorScheme, scheme)
         }

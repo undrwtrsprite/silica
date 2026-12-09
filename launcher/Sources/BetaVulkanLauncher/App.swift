@@ -28,6 +28,7 @@ struct BetaVulkanLauncherApp: App {
                 .environmentObject(state.instances)
                 .environmentObject(state.versions)
                 .environmentObject(state.updates)
+                .environmentObject(state.hotfixes)
                 .task {
                     state.updates.startAutoCheck(enabled: state.settings.checkForUpdates != false)
                 }

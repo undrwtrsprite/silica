@@ -17,7 +17,7 @@ const MAX_BODY_BYTES = 1024;
 const CHIP_RE = /^(?:Apple\s+)?(M[1-9]\d?)(?:\s+(Pro|Max|Ultra))?$/i;
 const EXTRA_CHIPS = new Set(['Apple Silicon', 'Apple Silicon VM', 'Intel']);
 const VERSION_RE = /^v?\d{1,3}\.\d{1,3}(?:\.\d{1,3})?(?:-[a-zA-Z0-9.]{1,12})?$/;
-const GAME_VERSION_RE = /^(?:[ab]\d\.\d+(?:\.\d+)?(?:_[0-9]{2}|-[a-zA-Z0-9._-]{1,12})?|inf-[0-9]{8}(?:-[0-9]{4})?|in-[0-9]{6}(?:-[0-9]+)?|custom)$/;
+const GAME_VERSION_RE = /^(?:[ab]\d\.\d+(?:\.\d+)?(?:_[0-9]{2})?(?:-[a-zA-Z0-9._-]{1,12})?|inf-[0-9]{8}(?:-[0-9]{4})?|in-[0-9]{6}(?:-[0-9]+)?|custom)$/;
 
 const mem = globalThis.__silicaStats || (globalThis.__silicaStats = {
   salt: crypto.randomBytes(16),
@@ -194,6 +194,11 @@ module.exports = async (req, res) => {
         if (playing) {
           cmds.push(['SADD', hKeyPl, id]);
           cmds.push(['EXPIRE', hKeyPl, '90000']);
+          if (gameVersion) {
+            cmds.push(['SADD', 'silica:gvs', gameVersion]);
+            cmds.push(['ZADD', `silica:gv:${gameVersion}`, String(now), id]);
+            cmds.push(['EXPIRE', `silica:gv:${gameVersion}`, '86400']);
+          }
         }
       }
 
@@ -214,6 +219,7 @@ module.exports = async (req, res) => {
       cmds.push(['ZCARD', 'silica:playing']);
       cmds.push(['ZCARD', 'silica:dau']);
       cmds.push(['ZRANGE', 'silica:dau', '0', '200']);
+      cmds.push(['SMEMBERS', 'silica:gvs']);
       for (let h = curHour - 23; h <= curHour; h++) {
         cmds.push(['SCARD', `silica:h:${h}:on`]);
         cmds.push(['SCARD', `silica:h:${h}:pl`]);
@@ -224,12 +230,13 @@ module.exports = async (req, res) => {
       const playingCnt = Number(out[resStart + 1]?.result || 0);
       const dau = Number(out[resStart + 2]?.result || 0);
       const dauIds = Array.isArray(out[resStart + 3]?.result) ? out[resStart + 3].result : [];
+      const knownGvs = Array.isArray(out[resStart + 4]?.result) ? out[resStart + 4].result : [];
 
       const history = [];
       for (let i = 0; i < 24; i++) {
         const h = curHour - 23 + i;
-        const on = Number(out[resStart + 4 + i * 2]?.result || 0);
-        const pl = Number(out[resStart + 4 + i * 2 + 1]?.result || 0);
+        const on = Number(out[resStart + 5 + i * 2]?.result || 0);
+        const pl = Number(out[resStart + 5 + i * 2 + 1]?.result || 0);
         history.push({ hour: h * HOUR_MS, online: on, playing: pl });
       }
 
@@ -237,15 +244,44 @@ module.exports = async (req, res) => {
       const chips = {};
       const versions = {};
       const gameVersions = {};
+      const playedIds = new Set();
+
+      if (knownGvs.length > 0) {
+        const gvPruneCmds = [];
+        const gvReadStart = knownGvs.length;
+        for (const gv of knownGvs) {
+          gvPruneCmds.push(['ZREMRANGEBYSCORE', `silica:gv:${gv}`, '-inf', String(dayCutoff)]);
+        }
+        for (const gv of knownGvs) {
+          gvPruneCmds.push(['ZRANGE', `silica:gv:${gv}`, '0', '200']);
+        }
+        const gvOut = await redisPipeline(cfg, gvPruneCmds);
+        const staleGvs = [];
+        for (let i = 0; i < knownGvs.length; i++) {
+          const gv = knownGvs[i];
+          const members = Array.isArray(gvOut[gvReadStart + i]?.result) ? gvOut[gvReadStart + i].result : [];
+          if (members.length > 0) {
+            gameVersions[gv] = members.length;
+            for (const sid of members) playedIds.add(sid);
+          } else {
+            staleGvs.push(gv);
+          }
+        }
+        if (staleGvs.length > 0) {
+          await redisPipeline(cfg, [['SREM', 'silica:gvs', ...staleGvs]]);
+        }
+      }
+
       if (dauIds.length > 0) {
         const metaCmds = dauIds.map(sid => ['HGETALL', `silica:meta:${sid}`]);
         const metaOut = await redisPipeline(cfg, metaCmds);
-        for (const r of metaOut) {
-          const kv = parseHashPairs(r?.result);
+        for (let i = 0; i < dauIds.length; i++) {
+          const sid = dauIds[i];
+          const kv = parseHashPairs(metaOut[i]?.result);
           if (kv.b === 'vulkan' || kv.b === 'gl') backends[kv.b]++;
           if (kv.c) chips[kv.c] = (chips[kv.c] || 0) + 1;
           if (kv.v) versions[kv.v] = (versions[kv.v] || 0) + 1;
-          if (kv.gv) gameVersions[kv.gv] = (gameVersions[kv.gv] || 0) + 1;
+          if (!playedIds.has(sid) && kv.gv) gameVersions[kv.gv] = (gameVersions[kv.gv] || 0) + 1;
         }
       }
 
@@ -256,7 +292,10 @@ module.exports = async (req, res) => {
 
     // In-memory fallback (dev / unlinked Redis)
     if (id) {
-      mem.sessions.set(id, { ts: now, playing, backend, chip, version, gameVersion });
+      const prev = mem.sessions.get(id);
+      const playedGvs = prev?.playedGvs instanceof Map ? prev.playedGvs : new Map();
+      if (playing && gameVersion) playedGvs.set(gameVersion, now);
+      mem.sessions.set(id, { ts: now, playing, backend, chip, version, gameVersion, playedGvs });
       let bucket = mem.buckets.get(curHour);
       if (!bucket) { bucket = { online: new Set(), playing: new Set() }; mem.buckets.set(curHour, bucket); }
       bucket.online.add(id);
@@ -282,7 +321,15 @@ module.exports = async (req, res) => {
       if (s.backend === 'vulkan' || s.backend === 'gl') backends[s.backend]++;
       if (s.chip) chips[s.chip] = (chips[s.chip] || 0) + 1;
       if (s.version) versions[s.version] = (versions[s.version] || 0) + 1;
-      if (s.gameVersion) gameVersions[s.gameVersion] = (gameVersions[s.gameVersion] || 0) + 1;
+      let anyPlayed = false;
+      if (s.playedGvs instanceof Map) {
+        for (const [gv, ts] of s.playedGvs.entries()) {
+          if (ts < dayCutoff) { s.playedGvs.delete(gv); continue; }
+          gameVersions[gv] = (gameVersions[gv] || 0) + 1;
+          anyPlayed = true;
+        }
+      }
+      if (!anyPlayed && s.gameVersion) gameVersions[s.gameVersion] = (gameVersions[s.gameVersion] || 0) + 1;
     }
 
     for (const h of mem.buckets.keys()) if (h < curHour - 24) mem.buckets.delete(h);

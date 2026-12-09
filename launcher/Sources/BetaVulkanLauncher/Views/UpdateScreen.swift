@@ -161,7 +161,9 @@ struct UpdateScreen: View {
                 HStack(spacing: 12) {
                     Text(runner.isRunning
                          ? "Close Minecraft to update and restart."
-                         : "Signed GitHub release · restarts automatically.")
+                         : (updates.isUpdateReadyToApply
+                            ? "Downloaded & verified · swaps and restarts instantly."
+                            : "Signed GitHub release · restarts automatically."))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -170,10 +172,12 @@ struct UpdateScreen: View {
                         .buttonStyle(SecondaryButtonStyle())
                         .keyboardShortcut(.cancelAction)
                     if let info {
-                        Button("Update & Restart") { Task { await updates.install(info) } }
-                            .buttonStyle(PrimaryButtonStyle())
-                            .disabled(runner.isRunning)
-                            .keyboardShortcut(.defaultAction)
+                        Button(updates.isUpdateReadyToApply ? "Restart to Update" : "Update & Restart") {
+                            Task { await updates.install(info) }
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .disabled(runner.isRunning)
+                        .keyboardShortcut(.defaultAction)
                     }
                 }
             }

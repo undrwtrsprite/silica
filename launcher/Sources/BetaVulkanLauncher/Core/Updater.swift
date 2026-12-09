@@ -113,13 +113,26 @@ final class UpdateManager: ObservableObject {
     @Published var promptDismissed = false
     /// Allows opening the update screen explicitly (e.g. from Details / Settings) even while Minecraft is open.
     @Published var forcePromptWhileRunning = false
+    /// Version that has already been downloaded, verified, extracted, and codesign-checked in the background.
+    @Published private(set) var stagedVersion: AppVersion?
+    @Published private(set) var isPrestaging = false
     /// Set when installing an update failed, so the UI can explain why. A failed check only shows in Settings.
     @Published private(set) var installError: String?
 
+    var onBackgroundCheck: (() async -> Void)?
+
     private var dismissedVersion: AppVersion?
     private var autoCheckTask: Task<Void, Never>?
+    private var prestageTask: Task<URL?, Never>?
+    private var prestagingVersion: AppVersion?
+    private var prestageProgress: Double = 0
     private var lastCheckAt: Date?
     private var autoCheckEnabled = true
+
+    var isUpdateReadyToApply: Bool {
+        guard let target = (available ?? activeUpdate)?.version else { return false }
+        return stagedVersion == target && Self.stagedAppURL(for: target) != nil
+    }
 
     func dismissPrompt() {
         if let version = (activeUpdate ?? available)?.version {
@@ -149,10 +162,10 @@ final class UpdateManager: ObservableObject {
         forcePromptWhileRunning = false
     }
 
-    static var currentVersion: AppVersion {
+    nonisolated static var currentVersion: AppVersion {
         AppVersion(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") ?? AppVersion("0")!
     }
-    static var currentVersionText: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev" }
+    nonisolated static var currentVersionText: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev" }
 
     var available: UpdateInfo? { if case .available(let u) = status { return u }; return nil }
     var isBusy: Bool {
@@ -210,6 +223,7 @@ final class UpdateManager: ObservableObject {
         if args.contains("--snapshots") || args.contains("--selftest") { return }
         if let lastCheckAt, Date().timeIntervalSince(lastCheckAt) < minInterval { return }
         await check(quiet: true)
+        await onBackgroundCheck?()
     }
 
     /// Asks GitHub for the latest release. `quiet` hides "up to date" and errors, for automatic start-up and background checks.
@@ -232,7 +246,7 @@ final class UpdateManager: ObservableObject {
         }
     }
 
-    internal func applyReleaseData(_ data: Data, current: AppVersion, quiet: Bool) {
+    internal func applyReleaseData(_ data: Data, current: AppVersion, quiet: Bool, prestageIfEligible: Bool = true) {
         if let latest = UpdateParsing.latestRelease(from: data) {
             latestRelease = latest
         }
@@ -244,15 +258,68 @@ final class UpdateManager: ObservableObject {
                 promptDismissed = false
                 bannerDismissed = false
             }
+            Self.cleanupObsoleteStagedUpdates(current: current, keeping: info.version)
+            if prestageIfEligible {
+                maybePrestage(info)
+            }
         } else {
             activeUpdate = nil
             dismissedVersion = nil
             promptDismissed = false
+            stagedVersion = nil
+            Self.cleanupObsoleteStagedUpdates(current: current, keeping: nil)
             status = quiet ? .idle : .upToDate
         }
     }
 
-    /// Downloads the new version, checks its signature, and replaces this app. The app quits and the new one opens.
+    private func maybePrestage(_ info: UpdateInfo) {
+        let args = CommandLine.arguments
+        if args.contains("--snapshots") || args.contains("--selftest") { return }
+        guard Self.cannotReplace(Bundle.main.bundleURL) == nil else { return }
+        if Self.stagedAppURL(for: info.version) != nil {
+            stagedVersion = info.version
+            return
+        }
+        if prestagingVersion == info.version, prestageTask != nil { return }
+        prestageTask?.cancel()
+        prestagingVersion = info.version
+        isPrestaging = true
+        prestageProgress = 0
+        let expected = info.version
+        prestageTask = Task { [weak self] in
+            defer {
+                Task { @MainActor [weak self] in
+                    if self?.prestagingVersion == expected {
+                        self?.isPrestaging = false
+                        self?.prestageTask = nil
+                    }
+                }
+            }
+            let dir = Self.stagedVersionDir(for: expected)
+            try? FileManager.default.removeItem(at: dir)
+            let onProgress: @Sendable (Double) -> Void = { [weak self] progress in
+                Task { @MainActor [weak self] in
+                    guard let self, self.prestagingVersion == expected else { return }
+                    self.prestageProgress = progress
+                    if case .downloading = self.status {
+                        self.status = .downloading(progress)
+                    }
+                }
+            }
+            do {
+                let stagedApp = try await Task.detached(priority: .utility) {
+                    try await Self.fetchAndStage(info: info, into: dir, progress: onProgress)
+                }.value
+                stagedVersion = expected
+                return stagedApp
+            } catch {
+                try? FileManager.default.removeItem(at: dir)
+                return nil
+            }
+        }
+    }
+
+    /// Downloads (or reuses pre-staged verified bundle) and swaps the app in place. The app quits and the new one opens.
     func install(_ info: UpdateInfo) async {
         guard !isBusy else { return }
         let app = Bundle.main.bundleURL
@@ -264,29 +331,104 @@ final class UpdateManager: ObservableObject {
             status = .failed(problem)
             return
         }
-        let work = FileManager.default.temporaryDirectory.appendingPathComponent("silica-update-\(UUID().uuidString)", isDirectory: true)
         do {
-            try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-            let dmg = work.appendingPathComponent("Silica.dmg")
-            status = .downloading(0)
-            try await Downloader.fetch(info.dmgURL, to: dmg) { p in Task { @MainActor [weak self] in self?.status = .downloading(p) } }
-            let sigText = String(decoding: try await URLSession.shared.data(from: info.signatureURL).0, as: UTF8.self)
-
-            status = .verifying
-            guard await Task.detached(priority: .userInitiated, operation: { UpdateVerifier.isValid(file: dmg, signatureBase64: sigText) }).value else {
-                throw DownloadError(message: "The download's signature did not match, so it was not installed.")
+            // 1. Instant path: already pre-staged & verified in background.
+            if let readyApp = Self.stagedAppURL(for: info.version) {
+                status = .installing
+                let readyDir = Self.stagedVersionDir(for: info.version)
+                if (try? ProcessRunner.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", readyApp.path])) != nil {
+                    try Self.handOver(newApp: readyApp, replacing: app, workDir: readyDir)
+                    NSApplication.shared.terminate(nil)
+                    return
+                }
+                try? FileManager.default.removeItem(at: readyDir)
+                stagedVersion = nil
             }
 
-            status = .installing
-            let newApp = try await Task.detached(priority: .userInitiated) { try Self.extractApp(from: dmg, into: work, expecting: info.version) }.value
-            try Self.handOver(newApp: newApp, replacing: app, workDir: work)
-            NSApplication.shared.terminate(nil)
+            // 2. Join an in-flight pre-stage download instead of starting a duplicate fetch.
+            if prestagingVersion == info.version, let existingTask = prestageTask {
+                status = .downloading(prestageProgress)
+                if let readyApp = await existingTask.value {
+                    status = .installing
+                    try Self.handOver(newApp: readyApp, replacing: app, workDir: Self.stagedVersionDir(for: info.version))
+                    NSApplication.shared.terminate(nil)
+                    return
+                }
+            }
+
+            // 3. Direct interactive download/verify/extract path.
+            let work = FileManager.default.temporaryDirectory.appendingPathComponent("silica-update-\(UUID().uuidString)", isDirectory: true)
+            do {
+                status = .downloading(0)
+                let newApp = try await Self.fetchAndStage(
+                    info: info,
+                    into: work,
+                    onStageChange: { [weak self] next in Task { @MainActor in self?.status = next } },
+                    progress: { [weak self] p in Task { @MainActor in self?.status = .downloading(p) } }
+                )
+                try Self.handOver(newApp: newApp, replacing: app, workDir: work)
+                NSApplication.shared.terminate(nil)
+            } catch {
+                try? FileManager.default.removeItem(at: work)
+                throw error
+            }
         } catch {
-            try? FileManager.default.removeItem(at: work)
             let message = (error as? DownloadError)?.message ?? "The update could not be installed: \(error.localizedDescription)"
             installError = message
             status = .failed(message)
         }
+    }
+
+    nonisolated static func stagedVersionDir(for version: AppVersion, root: URL = AppPaths.stagedUpdateDir) -> URL {
+        root.appendingPathComponent(version.description, isDirectory: true)
+    }
+
+    nonisolated static func stagedAppURL(for version: AppVersion, root: URL = AppPaths.stagedUpdateDir, bundleIdentifier: String = Bundle.main.bundleIdentifier ?? "dev.betavk.launcher") -> URL? {
+        let app = stagedVersionDir(for: version, root: root).appendingPathComponent("new/Silica.app", isDirectory: true)
+        let plist = app.appendingPathComponent("Contents/Info.plist")
+        guard let info = NSDictionary(contentsOf: plist),
+              info["CFBundleIdentifier"] as? String == bundleIdentifier,
+              let text = info["CFBundleShortVersionString"] as? String,
+              AppVersion(text) == version else {
+            return nil
+        }
+        return app
+    }
+
+    nonisolated static func cleanupObsoleteStagedUpdates(current: AppVersion, keeping: AppVersion?, root: URL = AppPaths.stagedUpdateDir) {
+        guard let entries = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return }
+        for dir in entries {
+            guard let ver = AppVersion(dir.lastPathComponent) else {
+                try? FileManager.default.removeItem(at: dir)
+                continue
+            }
+            if ver <= current || (keeping != nil && ver != keeping) {
+                try? FileManager.default.removeItem(at: dir)
+            }
+        }
+    }
+
+    nonisolated private static func fetchAndStage(
+        info: UpdateInfo,
+        into work: URL,
+        onStageChange: (@Sendable (UpdateStatus) -> Void)? = nil,
+        progress: @escaping @Sendable (Double) -> Void
+    ) async throws -> URL {
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        let dmg = work.appendingPathComponent("Silica.dmg")
+        try await Downloader.fetch(info.dmgURL, to: dmg, progress: progress)
+        defer { try? FileManager.default.removeItem(at: dmg) }
+
+        let sigText = String(decoding: try await URLSession.shared.data(from: info.signatureURL).0, as: UTF8.self)
+        onStageChange?(.verifying)
+        guard await Task.detached(priority: .userInitiated, operation: { UpdateVerifier.isValid(file: dmg, signatureBase64: sigText) }).value else {
+            throw DownloadError(message: "The download's signature did not match, so it was not installed.")
+        }
+
+        onStageChange?(.installing)
+        return try await Task.detached(priority: .userInitiated) {
+            try Self.extractApp(from: dmg, into: work, expecting: info.version)
+        }.value
     }
 
     /// Why this copy of the app cannot be replaced in place, or nil if it can.

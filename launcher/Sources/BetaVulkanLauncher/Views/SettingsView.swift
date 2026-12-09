@@ -5,6 +5,7 @@ struct SettingsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var updates: UpdateManager
+    @EnvironmentObject private var hotfixes: StageHotfixManager
     @EnvironmentObject private var runner: GameRunner
     @Local private var advanced = false
 
@@ -129,7 +130,7 @@ struct SettingsView: View {
                     Text(updateLine).font(.system(size: 12.5)).foregroundStyle(.secondary)
                     Spacer()
                     if let info = updates.available {
-                        Button("Update to \(info.version.description)") {
+                        Button(updates.isUpdateReadyToApply ? "Restart to \(info.version.description)" : "Update to \(info.version.description)") {
                             updates.presentPrompt()
                         }
                         .buttonStyle(PrimaryButtonStyle())
@@ -137,11 +138,36 @@ struct SettingsView: View {
                     } else {
                         Button("Check for updates") {
                             updates.presentPrompt()
-                            Task { await updates.check(quiet: false) }
+                            Task {
+                                await updates.check(quiet: false)
+                                _ = await hotfixes.checkAndApply()
+                            }
                         }
                         .buttonStyle(SecondaryButtonStyle())
-                        .disabled(updates.isBusy)
+                        .disabled(updates.isBusy || hotfixes.checking)
                     }
+                }
+
+                if let hotfixVersion = hotfixes.installedVersion {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Engine hotfix v\(hotfixVersion.description) active")
+                                .font(.system(size: 12.5, weight: .semibold))
+                            if let summary = hotfixes.installedSummary {
+                                Text(summary)
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        Button("Reset hotfix") {
+                            hotfixes.clearHotfix()
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .disabled(runner.isRunning)
+                    }
+                    .padding(12)
+                    .surface(radius: 12, fill: Theme.cardHigh)
                 }
 
                 if let release = updates.latestRelease {

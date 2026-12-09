@@ -215,7 +215,7 @@ private struct InstanceRow: View {
                     }
                     HStack(spacing: 12) {
                         Button {
-                            Task { await jars.recheck(jar.id, stageDir: state.settings.stageDir, java: state.install.javaPath) }
+                            Task { await jars.recheck(jar.id, stageDir: state.activeStageDir, java: state.install.javaPath) }
                         } label: {
                             Label("Re-check jar", systemImage: "arrow.clockwise")
                         }

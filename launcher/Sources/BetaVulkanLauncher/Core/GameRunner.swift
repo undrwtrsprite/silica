@@ -43,7 +43,7 @@ final class GameRunner: ObservableObject {
 
     static let signInRequired = "Sign in with a Microsoft account that owns Minecraft: Java Edition before launching the game."
 
-    static func stageConfig(_ stageDir: String) -> LaunchConfig? {
+    nonisolated static func stageConfig(_ stageDir: String) -> LaunchConfig? {
         let url = URL(fileURLWithPath: stageDir).appendingPathComponent("launch.json")
         guard let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(LaunchConfig.self, from: data)

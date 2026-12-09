@@ -115,6 +115,25 @@ final class UpdaterTests: XCTestCase {
         XCTAssertTrue(manager.forcePromptWhileRunning)
     }
 
+    func testPreStagedAppCleanupAndLookup() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("updater-stage-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let oldDir = UpdateManager.stagedVersionDir(for: AppVersion("0.3.7")!, root: root).appendingPathComponent("new/Silica.app", isDirectory: true)
+        let nextDir = UpdateManager.stagedVersionDir(for: AppVersion("0.3.9")!, root: root).appendingPathComponent("new/Silica.app", isDirectory: true)
+        for (appURL, ver) in [(oldDir, "0.3.7"), (nextDir, "0.3.9")] {
+            try FileManager.default.createDirectory(at: appURL.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+            let plist: [String: Any] = ["CFBundleIdentifier": "dev.betavk.launcher", "CFBundleShortVersionString": ver]
+            let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+            try data.write(to: appURL.appendingPathComponent("Contents/Info.plist"))
+        }
+
+        XCTAssertNotNil(UpdateManager.stagedAppURL(for: AppVersion("0.3.9")!, root: root, bundleIdentifier: "dev.betavk.launcher"))
+        UpdateManager.cleanupObsoleteStagedUpdates(current: AppVersion("0.3.8")!, keeping: AppVersion("0.3.9")!, root: root)
+        XCTAssertNil(UpdateManager.stagedAppURL(for: AppVersion("0.3.7")!, root: root, bundleIdentifier: "dev.betavk.launcher"))
+        XCTAssertNotNil(UpdateManager.stagedAppURL(for: AppVersion("0.3.9")!, root: root, bundleIdentifier: "dev.betavk.launcher"))
+    }
+
     /// Runs the real mount, copy, check and swap steps on a signed disk image. Skipped unless SILICA_UPDATE_TEST_DMG
     /// (a signed Silica-x.y.z.dmg), SILICA_UPDATE_TEST_APP (an older Silica.app to replace) and SILICA_UPDATE_TEST_VERSION are set.
     func testSignedDiskImageReplacesAnOlderApp() throws {

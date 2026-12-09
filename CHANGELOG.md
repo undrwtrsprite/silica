@@ -4,6 +4,12 @@
 
 Every migrated or rewritten class is listed below alongside release history.
 
+## v0.3.8 — Signed Engine Hotfixes, Pre-Staged Updates & Multi-Version Telemetry
+
+- **Signed game-engine hotfixes (`StageHotfix`, `Paths`, `AppState`, `make_stage_hotfix.sh`):** Added Ed25519-verified stage hotfix delivery (`hotfix.json`) for `hooks`, `patchagent`, `mcprep`, and shaders without rebuilding or restarting `Silica.app`, automatically superseded once a newer app release ships and inspectable/resettable in **Settings → About Silica**.
+- **Background pre-staged app updates (`Updater`, `UpdateScreen`):** Quietly downloads, signature-verifies, and `codesign`-extracts new DMGs while open so clicking **Restart to Update** swaps in place immediately.
+- **Accurate multi-version **Versions played** telemetry (`api/players.js`, `site.js`, `AppState`):** Tracks every version actually played per 24h window instead of overwriting with idle launcher heartbeats, fixes `GAME_VERSION_RE` for `_01-<timestamp>` Alpha builds, formats Infdev labels cleanly, and observes active instance edits immediately.
+
 ## v0.3.7 — In-App Update Screen & Background Update Checks
 
 - **Dedicated update prompt (`UpdateScreen`, `RootView`):** Added a modal update screen showing the release tagline, `vCurrent → vNew` version diff, scrollable Markdown release notes, live download/signature/install progress, error recovery links, and `Later` / `Update & Restart` actions.

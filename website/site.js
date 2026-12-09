@@ -1204,7 +1204,12 @@
               if (k === 'custom') continue;
               if (k.startsWith('b')) gvLabels[k] = `Beta ${k.slice(1)}`;
               else if (k.startsWith('a')) gvLabels[k] = `Alpha ${k.slice(1)}`;
-              else if (k.startsWith('inf-')) gvLabels[k] = `Infdev ${k.slice(4)}`;
+              else if (k.startsWith('inf-')) {
+                const m = /^inf-(\d{4})(\d{2})(\d{2})(?:-(\d{2})(\d{2}))?$/.exec(k);
+                gvLabels[k] = m
+                  ? `Infdev ${m[1]}-${m[2]}-${m[3]}${m[4] ? ` (${m[4]}:${m[5]})` : ''}`
+                  : `Infdev ${k.slice(4)}`;
+              }
             }
             renderBars(els.gameVersions, d.gameVersions, gvLabels);
           }

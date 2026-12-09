@@ -86,6 +86,35 @@ final class UpdaterTests: XCTestCase {
         XCTAssertNotNil(UpdateManager.cannotReplace(URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("BetaVulkanLauncher")))
     }
 
+    @MainActor
+    func testUpdateScreenVisibilityAndPromptDismissalLifecycle() {
+        let manager = UpdateManager()
+        let current = AppVersion("0.3.6")!
+
+        // Initial newer release opens the update screen.
+        manager.applyReleaseData(release(tag: "v0.3.7", name: "Silica 0.3.7 — Fixes"), current: current, quiet: true)
+        XCTAssertTrue(manager.showsUpdateScreen)
+        XCTAssertEqual(manager.available?.version, AppVersion("0.3.7"))
+
+        // Clicking Later hides it for 0.3.7 even when background polling re-checks 0.3.7.
+        manager.dismissPrompt()
+        XCTAssertFalse(manager.showsUpdateScreen)
+        manager.applyReleaseData(release(tag: "v0.3.7", name: "Silica 0.3.7 — Fixes"), current: current, quiet: true)
+        XCTAssertFalse(manager.showsUpdateScreen)
+
+        // When an even newer release (0.3.8) lands while open, the update screen re-opens automatically.
+        manager.applyReleaseData(release(tag: "v0.3.8", name: "Silica 0.3.8 — More fixes"), current: current, quiet: true)
+        XCTAssertTrue(manager.showsUpdateScreen)
+        XCTAssertEqual(manager.available?.version, AppVersion("0.3.8"))
+
+        // Opening manually from Settings/Toast brings it back after dismissal.
+        manager.dismissPrompt()
+        XCTAssertFalse(manager.showsUpdateScreen)
+        manager.presentPrompt()
+        XCTAssertTrue(manager.showsUpdateScreen)
+        XCTAssertTrue(manager.forcePromptWhileRunning)
+    }
+
     /// Runs the real mount, copy, check and swap steps on a signed disk image. Skipped unless SILICA_UPDATE_TEST_DMG
     /// (a signed Silica-x.y.z.dmg), SILICA_UPDATE_TEST_APP (an older Silica.app to replace) and SILICA_UPDATE_TEST_VERSION are set.
     func testSignedDiskImageReplacesAnOlderApp() throws {

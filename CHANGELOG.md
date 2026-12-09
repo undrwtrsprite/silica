@@ -4,6 +4,11 @@
 
 Every migrated or rewritten class is listed below alongside release history.
 
+## v0.3.7 — In-App Update Screen & Background Update Checks
+
+- **Dedicated update prompt (`UpdateScreen`, `RootView`):** Added a modal update screen showing the release tagline, `vCurrent → vNew` version diff, scrollable Markdown release notes, live download/signature/install progress, error recovery links, and `Later` / `Update & Restart` actions.
+- **Startup, focus & periodic checks (`Updater`, `App`, `AppState`, `SettingsView`):** Checks signed GitHub releases on launch, every 10 minutes while Silica stays open, and when the app becomes active (5-minute cooldown), respecting dismissed versions until an even newer release lands and waiting until after Minecraft exits if a game is running.
+
 ## v0.3.6 — Apple Silicon Pro/Max/Ultra Chip Detection & Telemetry Fallbacks
 
 - **Detailed chip reporting (`Telemetry`, `api/players.js`):** Added `Pro`, `Max`, and `Ultra` tier parsing across `M1`–`M5` and future `M6`+ Apple Silicon chips, added fallback detection via Metal (`MTLCreateSystemDefaultDevice()?.name`) and IOKit `IOPlatformExpertDevice` (`product-name`, `platform-name` SoC IDs, `compatible`) when `machdep.cpu.brand_string` omits the chip model, and separated virtualized environments (`Apple Silicon VM`) and `Intel` from the generic fallback.

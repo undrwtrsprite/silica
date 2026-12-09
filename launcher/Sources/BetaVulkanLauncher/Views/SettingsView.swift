@@ -129,12 +129,14 @@ struct SettingsView: View {
                     Text(updateLine).font(.system(size: 12.5)).foregroundStyle(.secondary)
                     Spacer()
                     if let info = updates.available {
-                        Button("Update to \(info.version.description)") { Task { await updates.install(info) } }
-                            .buttonStyle(PrimaryButtonStyle())
-                            .disabled(runner.isRunning || updates.isBusy)
+                        Button("Update to \(info.version.description)") {
+                            updates.presentPrompt()
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .disabled(updates.isBusy)
                     } else {
                         Button("Check for updates") {
-                            updates.bannerDismissed = false
+                            updates.presentPrompt()
                             Task { await updates.check(quiet: false) }
                         }
                         .buttonStyle(SecondaryButtonStyle())
@@ -163,11 +165,11 @@ struct SettingsView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     Toggle(
-                        "Check for updates when Silica starts",
+                        "Automatically check for updates",
                         isOn: Binding(get: { state.settings.checkForUpdates != false }, set: { state.settings.checkForUpdates = $0 })
                     )
                     .toggleStyle(SilicaToggleStyle())
-                    Text("Checks signed GitHub releases and sends only Silica's version string.")
+                    Text("Checks signed GitHub releases on launch and while Silica stays open (sends only Silica's version string).")
                         .font(.system(size: 11.5)).foregroundStyle(.secondary)
                 }
 

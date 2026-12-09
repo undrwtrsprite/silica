@@ -106,11 +106,48 @@ enum UpdateStatus: Equatable {
 final class UpdateManager: ObservableObject {
     @Published private(set) var status: UpdateStatus = .idle
     @Published private(set) var latestRelease: LatestRelease?
+    @Published private(set) var activeUpdate: UpdateInfo?
     /// Hidden for this run after the person dismisses the banner.
     @Published var bannerDismissed = false
-    /// Set when installing an update failed, so the banner can say why. A failed check only shows in Settings.
+    /// Hidden for this release after the person clicks Later on the update screen.
+    @Published var promptDismissed = false
+    /// Allows opening the update screen explicitly (e.g. from Details / Settings) even while Minecraft is open.
+    @Published var forcePromptWhileRunning = false
+    /// Set when installing an update failed, so the UI can explain why. A failed check only shows in Settings.
     @Published private(set) var installError: String?
-    func clearInstallError() { installError = nil; if case .failed = status { status = .idle } }
+
+    private var dismissedVersion: AppVersion?
+    private var autoCheckTask: Task<Void, Never>?
+    private var lastCheckAt: Date?
+    private var autoCheckEnabled = true
+
+    func dismissPrompt() {
+        if let version = (activeUpdate ?? available)?.version {
+            dismissedVersion = version
+        }
+        promptDismissed = true
+        bannerDismissed = true
+        forcePromptWhileRunning = false
+    }
+
+    func presentPrompt() {
+        promptDismissed = false
+        bannerDismissed = false
+        forcePromptWhileRunning = true
+    }
+
+    func clearInstallError() {
+        installError = nil
+        if let info = activeUpdate {
+            dismissedVersion = info.version
+            status = .available(info)
+        } else {
+            status = .idle
+        }
+        promptDismissed = true
+        bannerDismissed = true
+        forcePromptWhileRunning = false
+    }
 
     static var currentVersion: AppVersion {
         AppVersion(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") ?? AppVersion("0")!
@@ -121,11 +158,65 @@ final class UpdateManager: ObservableObject {
     var isBusy: Bool {
         switch status { case .checking, .downloading, .verifying, .installing: return true; default: return false }
     }
+    var isInstallingOrFailed: Bool {
+        switch status {
+        case .downloading, .verifying, .installing: return true
+        case .failed: return installError != nil
+        default: return false
+        }
+    }
+    var showsUpdateScreen: Bool {
+        switch status {
+        case .available:
+            return !promptDismissed
+        case .downloading, .verifying, .installing:
+            return true
+        case .failed:
+            return installError != nil
+        default:
+            return false
+        }
+    }
 
-    /// Asks GitHub for the latest release. `quiet` hides "up to date" and errors, for the automatic check at start-up.
+    func startAutoCheck(enabled: Bool) {
+        autoCheckEnabled = enabled
+        let args = CommandLine.arguments
+        if args.contains("--snapshots") || args.contains("--selftest") { return }
+        guard autoCheckTask == nil else { return }
+        autoCheckTask = Task { [weak self] in
+            while !Task.isCancelled {
+                if let self, self.autoCheckEnabled {
+                    await self.checkIfDue(minInterval: 5 * 60)
+                }
+                try? await Task.sleep(for: .seconds(10 * 60))
+            }
+        }
+    }
+
+    func setAutoCheckEnabled(_ enabled: Bool) {
+        autoCheckEnabled = enabled
+        if enabled {
+            Task { [weak self] in await self?.checkIfDue(minInterval: 5 * 60) }
+        }
+    }
+
+    func checkOnForeground() async {
+        guard autoCheckEnabled else { return }
+        await checkIfDue(minInterval: 5 * 60)
+    }
+
+    private func checkIfDue(minInterval: TimeInterval) async {
+        let args = CommandLine.arguments
+        if args.contains("--snapshots") || args.contains("--selftest") { return }
+        if let lastCheckAt, Date().timeIntervalSince(lastCheckAt) < minInterval { return }
+        await check(quiet: true)
+    }
+
+    /// Asks GitHub for the latest release. `quiet` hides "up to date" and errors, for automatic start-up and background checks.
     func check(quiet: Bool) async {
         guard !isBusy else { return }
         status = .checking
+        lastCheckAt = Date()
         var request = URLRequest(url: UpdateConfig.latestReleaseURL, timeoutInterval: 15)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("Silica/\(Self.currentVersionText)", forHTTPHeaderField: "User-Agent")   // the version only: nothing about the person or the Mac
@@ -135,16 +226,29 @@ final class UpdateManager: ObservableObject {
                 status = quiet ? .idle : .failed("GitHub did not answer. Try again later.")
                 return
             }
-            if let latest = UpdateParsing.latestRelease(from: data) {
-                latestRelease = latest
-            }
-            if let info = UpdateParsing.newerRelease(from: data, than: Self.currentVersion) {
-                status = .available(info)
-            } else {
-                status = quiet ? .idle : .upToDate
-            }
+            applyReleaseData(data, current: Self.currentVersion, quiet: quiet)
         } catch {
             status = quiet ? .idle : .failed("Could not reach GitHub. Check your connection.")
+        }
+    }
+
+    internal func applyReleaseData(_ data: Data, current: AppVersion, quiet: Bool) {
+        if let latest = UpdateParsing.latestRelease(from: data) {
+            latestRelease = latest
+        }
+        if let info = UpdateParsing.newerRelease(from: data, than: current) {
+            let previouslyKnown = activeUpdate?.version ?? dismissedVersion
+            activeUpdate = info
+            status = .available(info)
+            if previouslyKnown == nil || info.version > previouslyKnown! {
+                promptDismissed = false
+                bannerDismissed = false
+            }
+        } else {
+            activeUpdate = nil
+            dismissedVersion = nil
+            promptDismissed = false
+            status = quiet ? .idle : .upToDate
         }
     }
 
@@ -152,6 +256,8 @@ final class UpdateManager: ObservableObject {
     func install(_ info: UpdateInfo) async {
         guard !isBusy else { return }
         let app = Bundle.main.bundleURL
+        activeUpdate = info
+        promptDismissed = false
         installError = nil
         if let problem = Self.cannotReplace(app) {
             installError = problem

@@ -29,7 +29,10 @@ struct BetaVulkanLauncherApp: App {
                 .environmentObject(state.versions)
                 .environmentObject(state.updates)
                 .task {
-                    if state.settings.checkForUpdates != false { await state.updates.check(quiet: true) }
+                    state.updates.startAutoCheck(enabled: state.settings.checkForUpdates != false)
+                }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    Task { await state.updates.checkOnForeground() }
                 }
                 .preferredColorScheme(.dark)
                 .frame(minWidth: 960, minHeight: 620)

@@ -89,6 +89,7 @@ final class AppState: ObservableObject {
             let eff = self.instances.effectiveSettings(next, for: inst)
             let gv = inst.jarID != nil ? "custom" : inst.effectiveVersionID
             self.telemetry.update(enabled: next.shareAnonymousCount != false, playing: self.runner.isRunning, backend: eff.backend.rawValue, gameVersion: gv)
+            self.updates.setAutoCheckEnabled(next.checkForUpdates != false)
         }.store(in: &telemetryCancellables)
     }
 

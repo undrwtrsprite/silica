@@ -4,8 +4,13 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var runner: GameRunner
+    @EnvironmentObject private var updates: UpdateManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Local private var pointer = CGPoint(x: 0.5, y: 0.3)
+
+    private var updateScreenOpen: Bool {
+        !state.wizardOpen && updates.showsUpdateScreen && (!runner.isRunning || updates.isInstallingOrFailed || updates.forcePromptWhileRunning)
+    }
 
     var body: some View {
         ZStack {
@@ -56,20 +61,24 @@ struct RootView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .allowsHitTesting(!state.wizardOpen)
-            .accessibilityHidden(state.wizardOpen)
+            .allowsHitTesting(!state.wizardOpen && !updateScreenOpen)
+            .accessibilityHidden(state.wizardOpen || updateScreenOpen)
 
             UpdateToast()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 .padding(20)
-                .allowsHitTesting(!state.wizardOpen)
+                .allowsHitTesting(!state.wizardOpen && !updateScreenOpen)
 
             if state.wizardOpen {
                 SetupWizard()
                     .transition(.opacity)
+            } else if updateScreenOpen {
+                UpdateScreen()
+                    .transition(.opacity)
             }
         }
         .animation(reduceMotion ? nil : LauncherMotion.change, value: state.wizardOpen)
+        .animation(reduceMotion ? nil : LauncherMotion.change, value: updateScreenOpen)
         .alert("Silica", isPresented: Binding(get: { state.message != nil }, set: { if !$0 { state.message = nil } })) {
             Button("OK", role: .cancel) { state.message = nil }
         } message: {
@@ -157,27 +166,16 @@ private struct UpdateToast: View {
 
     var body: some View {
         Group {
-            if let info = updates.available, !updates.bannerDismissed {
-                toast(title: info.tagline, detail: runner.isRunning ? "Close the game to update." : "Installs in a moment and restarts.") {
-                    Button("Later") { updates.bannerDismissed = true }.buttonStyle(SecondaryButtonStyle())
-                    Button("Update") { Task { await updates.install(info) } }.buttonStyle(PrimaryButtonStyle()).disabled(runner.isRunning)
-                }
-            } else if case .downloading(let p) = updates.status {
-                toast(title: "Downloading update…", detail: "\(Int((p * 100).rounded()))%") {
-                    ProgressView(value: p).frame(width: 84)
-                }
-            } else if updates.status == .verifying || updates.status == .installing {
-                toast(title: updates.status == .verifying ? "Checking update…" : "Installing…", detail: "Silica restarts when finished.") {
-                    ProgressView().controlSize(.small)
-                }
-            } else if let message = updates.installError {
-                toast(title: "Update could not install", detail: message) {
-                    Button("OK") { updates.clearInstallError() }.buttonStyle(SecondaryButtonStyle())
+            if let info = updates.available, runner.isRunning, !updates.bannerDismissed {
+                toast(title: info.tagline, detail: "Close the game to update.") {
+                    Button("Later") { updates.dismissPrompt() }.buttonStyle(SecondaryButtonStyle())
+                    Button("Details") { updates.presentPrompt() }.buttonStyle(PrimaryButtonStyle())
                 }
             }
         }
         .animation(reduceMotion ? nil : LauncherMotion.change, value: updates.status)
         .animation(reduceMotion ? nil : LauncherMotion.change, value: updates.bannerDismissed)
+        .animation(reduceMotion ? nil : LauncherMotion.change, value: runner.isRunning)
     }
 
     private func toast<A: View>(title: String, detail: String, @ViewBuilder action: () -> A) -> some View {

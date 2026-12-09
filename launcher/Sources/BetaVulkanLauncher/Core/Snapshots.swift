@@ -73,6 +73,28 @@ enum Snapshots {
         state.install.assets = .done("326 sound files verified")
         write(root(.dark), "setup-done", out, width: 1080, height: 700)
 
+        state.wizardOpen = false
+        state.tab = .play
+        let demoRelease: [String: Any] = [
+            "tag_name": "v0.3.7",
+            "name": "Silica 0.3.7 — In-App Update Screen & Auto-Check",
+            "draft": false,
+            "prerelease": false,
+            "body": """
+            - **Dedicated update prompt (`UpdateScreen`):** Appears automatically on launch and while Silica stays open when a newer signed release lands, showing release notes and download progress.
+            - **Pro / Max / Ultra chip telemetry (`Telemetry`):** Distinguishes Apple Silicon tiers and VMs cleanly.
+            """,
+            "html_url": "https://github.com/undrwtrsprite/silica/releases/tag/v0.3.7",
+            "assets": [
+                ["name": "Silica-0.3.7.dmg", "browser_download_url": "https://github.com/undrwtrsprite/silica/releases/download/v0.3.7/Silica-0.3.7.dmg"],
+                ["name": "Silica-0.3.7.dmg.sig", "browser_download_url": "https://github.com/undrwtrsprite/silica/releases/download/v0.3.7/Silica-0.3.7.dmg.sig"],
+            ],
+        ]
+        if let jsonData = try? JSONSerialization.data(withJSONObject: demoRelease) {
+            state.updates.applyReleaseData(jsonData, current: AppVersion("0.3.6")!, quiet: true)
+            write(root(.dark), "update-screen-dark", out, width: pageW, height: pageH)
+        }
+
         write(
             DitherHorizonStage(vulkan: true, running: false, fixedTime: 7.5).environment(\.colorScheme, .dark),
             "dither-horizon-dark", out, width: 840, height: 260

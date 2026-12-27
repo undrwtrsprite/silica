@@ -71,5 +71,6 @@ final class Downloader: NSObject, URLSessionDownloadDelegate {
             c.resume(throwing: error)
             continuation = nil
         }
+        session.finishTasksAndInvalidate()   // a session holds its delegate until invalidated, on failure too
     }
 }

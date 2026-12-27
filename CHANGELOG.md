@@ -4,6 +4,52 @@
 
 Every migrated or rewritten class is listed below alongside release history.
 
+## v0.3.9 — The Little Sprout Update
+
+Chunks can now sprout up out of the ground, LODs lose their holes, and Alpha runs much smoother.
+
+### New: Chunk Animation
+
+- **New chunks rise into place** as they load. Off by default: switch it on in **Video Settings → Chunk Animation**.
+
+### Distant terrain (LODs)
+
+- **No more holes of sky when flying back and forth:** ground you have already seen stays on screen while the real chunks load in, on Beta 1.7.3 and the older versions tested (Alpha 1.0.4, 1.1.2_01, 1.2.6, Beta 1.2_02, 1.5_01).
+- **Soft transitions:** LODs and real chunks now fade into each other instead of popping (`Handover`).
+- **Matches the real terrain:** trees, lakes, ores, caves and ice holes now come from the game's own world generation instead of a guess. Some gravel and flowing water can still differ.
+- **Snow is right the first time:** it no longer shows up late, and non-winter Alpha worlds no longer get snow in the distance.
+- **No more random dirt blocks:** far tiles are colored by the most common visible block.
+- **Saved LOD cache rebuilds once** the first time you load each world.
+
+### Performance
+
+- **Alpha lag while generating chunks:** the slowest 1% of frames on Alpha 1.2.6 went from about 98 ms to 24 ms in our flight test.
+- **Lower CPU use:** flying into new ground on Beta 1.7.3 went from about 4.1 cores to 2.9.
+- **Chunks appear in a more sensible order,** with fewer gaps behind closer ones at high flying speed.
+- **Fewer memory-cleanup pauses:** 221 down to 65 in a benchmark run.
+
+### Visual fixes
+
+- **Thin dark lines on grass and snow** while moving are gone.
+- **Fullscreen stays on the monitor the window is on** instead of jumping to the main one.
+
+### Also new
+
+- **What's New screen:** after updating, the launcher shows these notes once, with its own animation: a seed lands, an island sprouts up chunk by chunk and a blossom tree grows (`WhatsNewScreen`, `SproutBanner`).
+
+### Stability and memory
+
+- **Graphics memory is freed when you quit to the title,** so it no longer climbs from world to world.
+- **Distant terrain** no longer leaks memory, overwrites your edits with an old cached copy, or stops saving its cache after one error.
+- **Older versions:** fixed a background chunk-building crash on Alpha 1.2.6 and a cache that kept old worlds in memory.
+- **Unsupported draw mode (triangle fans)** is now handled properly on Apple Silicon.
+
+### Launcher and website
+
+- The launcher no longer freezes when a helper tool prints many errors, or loses the last lines of the game log.
+- Failed downloads are freed from memory, and benchmarks now use an installed engine hotfix.
+- Fixed an error in the player-stats service on empty requests.
+
 ## v0.3.8 — Signed Engine Hotfixes, Pre-Staged Updates & Multi-Version Telemetry
 
 - **Signed game-engine hotfixes (`StageHotfix`, `Paths`, `AppState`, `make_stage_hotfix.sh`):** Added Ed25519-verified stage hotfix delivery (`hotfix.json`) for `hooks`, `patchagent`, `mcprep`, and shaders without rebuilding or restarting `Silica.app`, automatically superseded once a newer app release ships and inspectable/resettable in **Settings → About Silica**.

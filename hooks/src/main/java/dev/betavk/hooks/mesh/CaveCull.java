@@ -548,6 +548,22 @@ public final class CaveCull {
         regCnt[r] = cnt + 1;
     }
 
+    // Water sections drawn on their own (rising or fading): with fancy graphics the colour of pass 1 comes from a second draw of the batches only.
+    private static WorldRenderer[] alone = new WorldRenderer[256];
+    private static float[] aloneShare = new float[256];
+    private static int aloneCount;
+    private static double aloneX, aloneY, aloneZ;
+
+    /** Draws them again, after the game has replayed its batches. */
+    public static void replayPass1() {
+        for (int i = 0; i < aloneCount; i++) {
+            WorldRenderer w = alone[i];
+            int gl = w.glRenderList + 1;
+            if (aloneShare[i] < 0F) ChunkRise.draw(w, gl, aloneX, aloneY, aloneZ);
+            else ChunkRise.drawFading(w, gl, aloneShare[i], aloneX, aloneY, aloneZ);
+        }
+    }
+
     private static void flushRegions(RenderGlobal rg, double camX, double camY, double camZ) {
         net.minecraft.src.RenderList[] rls = rg.allRenderLists;
         for (int r = 0; r < regActive; r++) {
@@ -566,12 +582,15 @@ public final class CaveCull {
 
     /** replaceBody of RenderGlobal.renderSortedRenderers: iterate only CaveCull's visible list with O(1) region mapping + bulk RenderList packing. */
     public static int renderSortedRenderers(RenderGlobal rg, int start, int end, int pass, double pt) {
+        if (pass == 1) aloneCount = 0;
         net.minecraft.src.RenderList[] rls = rg.allRenderLists;
         for (net.minecraft.src.RenderList rl : rls) rl.func_859_b();
         EntityLiving ent = dev.betavk.hooks.McCompat.renderViewEntity(rg.mc);
         double camX = ent.lastTickPosX + (ent.posX - ent.lastTickPosX) * pt;
         double camY = ent.lastTickPosY + (ent.posY - ent.lastTickPosY) * pt;
         double camZ = ent.lastTickPosZ + (ent.posZ - ent.lastTickPosZ) * pt;
+        ChunkRise.viewer(camX, camZ);
+        if (pass == 0) dev.betavk.lod.Handover.frame(camX, camZ);
         WorldRenderer[] wrs = rg.worldRenderers;
         WorldRenderer[] sorted = rg.sortedWorldRenderers;
         boolean occActive = dev.betavk.hooks.McCompat.HAS_ADVANCED_OPENGL && rg.occlusionEnabled && rg.mc.gameSettings.advancedOpengl;
@@ -588,12 +607,16 @@ public final class CaveCull {
                     int idx = lastVisible[i];
                     WorldRenderer w = wrs[idx];
                     boolean[] skip = w.skipRenderPass;
+                    float share = dev.betavk.lod.Handover.realShare(rg, w.posX >> 4, w.posZ >> 4);
+                    if (share <= 0F) continue;
                     if (!skip[1]) pass1Visible[p1++] = idx;
                     if (skip[0]) continue;
                     int gl = w.glRenderList;
                     if (gl < 0) continue;
-                    appendRegion(w, gl);
                     count++;
+                    if (ChunkRise.rising(w)) ChunkRise.draw(w, gl, camX, camY, camZ);
+                    else if (share < 1F) ChunkRise.drawFading(w, gl, share, camX, camY, camZ);
+                    else appendRegion(w, gl);
                 }
                 pass1Count = p1;
                 if (HAS_RENDERER_COUNTS) {
@@ -609,9 +632,25 @@ public final class CaveCull {
                     WorldRenderer w = wrs[pass1Visible[i]];
                     int gl = w.glRenderList + 1;
                     if (gl < 0) continue;
-                    appendRegion(w, gl);
                     count++;
+                    float share = dev.betavk.lod.Handover.realShare(rg, w.posX >> 4, w.posZ >> 4);
+                    boolean rising = ChunkRise.rising(w);
+                    if (rising) ChunkRise.draw(w, gl, camX, camY, camZ);
+                    else if (share < 1F) ChunkRise.drawFading(w, gl, share, camX, camY, camZ);
+                    else {
+                        appendRegion(w, gl);
+                        continue;
+                    }
+                    if (aloneCount == alone.length) {
+                        alone = java.util.Arrays.copyOf(alone, aloneCount * 2);
+                        aloneShare = java.util.Arrays.copyOf(aloneShare, aloneCount * 2);
+                    }
+                    alone[aloneCount] = w;
+                    aloneShare[aloneCount++] = rising ? -1F : share;
                 }
+                aloneX = camX;
+                aloneY = camY;
+                aloneZ = camZ;
             }
             flushRegions(rg, camX, camY, camZ);
             rg.renderAllRenderLists(pass, pt);

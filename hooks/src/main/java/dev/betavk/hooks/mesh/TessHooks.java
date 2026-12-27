@@ -18,9 +18,9 @@ public final class TessHooks {
     static void emit(Draw d) {
         Tessellator t = Tessellator.instance;
         t.intBuffer.clear();
-        t.intBuffer.put(d.data, 0, d.data.length);
+        t.intBuffer.put(d.data, 0, d.length);
         t.byteBuffer.position(0);
-        t.byteBuffer.limit(d.data.length * 4);
+        t.byteBuffer.limit(d.length * 4);
         if ((d.flags & 1) != 0) {
             t.floatBuffer.position(3);
             Gfx.glTexCoordPointer(2, Gfx.GL_FLOAT, 32, t.floatBuffer);

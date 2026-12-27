@@ -160,8 +160,26 @@ public final class WorldHooks {
 
     /** atStart of Minecraft.changeWorld2 (a new world): start generating the spawn area. */
     public static void newWorld(Minecraft mc, World w, String name) {
+        releaseOldWorlds(w);
         GenPool.prefetchSpawn(w);
         dev.betavk.lod.LodEngine.reset(w);
+    }
+
+    /** Lets go of what is still held for worlds other than {@code next} (null: back at the title). */
+    private static void releaseOldWorlds(World next) {
+        if (next == null) {
+            GenPool.release();
+            Populate.active = null;
+        }
+        // A weak map alone never drops these: every cached chunk points back to its world, and so to the provider that is the key.
+        var caches = loadOrGenCaches.entrySet().iterator();
+        while (caches.hasNext()) {
+            var e = caches.next();
+            var cp = e.getKey();
+            if (cp.worldObj == next) continue;
+            flushLoadOrGenDirty(cp, true, null);   // nothing edited is lost if the game saves after this
+            caches.remove();
+        }
     }
 
     /** afterFieldSet of Minecraft.renderViewEntity inside changeWorld: the spawn area is populated before the first frame. */

@@ -147,6 +147,8 @@ public final class MainLoop {
         else if ("compat".equals(System.getProperty("betavk.test"))) McCompat.compatFrame(mc);
         else if ("diag".equals(System.getProperty("betavk.test"))) McCompat.diagFrame(mc);
         else if ("walk".equals(System.getProperty("betavk.test"))) WalkTest.frame(mc);
+        else if ("soak".equals(System.getProperty("betavk.test"))) SoakTest.frame(mc);   // on its own: TestHarness does not load on the older versions
+        else if ("lodfly".equals(System.getProperty("betavk.test"))) LodFlyTest.frame(mc);
         else if (System.getProperty("betavk.test") != null) TestHarness.frame(mc);
         if (Display.wasResized()) {
             mc.displayWidth = Math.max(1, Display.getWidth());

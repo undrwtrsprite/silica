@@ -135,6 +135,7 @@ public final class AsyncMesh {
             long now = System.nanoTime();
             if (dirty != lastDirtyList || lastSortNs == 0L || now - lastSortNs >= 150_000_000L
                     || n > lastDirtySize + 512
+                    || (n > lastDirtySize && now - lastSortNs >= 40_000_000L)   // newcomers wait unsorted at the end
                     || Math.abs(vx - sortX) + Math.abs(vy - sortY) + Math.abs(vz - sortZ) > 16.0) {
                 for (ArrayList<WorldRenderer> b : dirtyBuckets) b.clear();
                 for (int i = 0; i < n; i++) {
@@ -143,8 +144,7 @@ public final class AsyncMesh {
                     if (!w.isInFrustum) {
                         dirtyBuckets[0].add(w);
                     } else {
-                        double dx = (w.posX + 8) - vx, dy = (w.posY + 8) - vy, dz = (w.posZ + 8) - vz;
-                        int d2 = (int) Math.min(1_000_000_000.0, dx * dx + dy * dy + dz * dz);
+                        int d2 = (int) Math.min(1_000_000_000.0, buildRank(w, vx, vy, vz));
                         int log = 31 - Integer.numberOfLeadingZeros(Math.max(256, d2));
                         dirtyBuckets[16 - Math.max(0, Math.min(15, log - 8))].add(w);
                     }
@@ -164,9 +164,7 @@ public final class AsyncMesh {
                 int tailStart = Math.max(dirtyBuckets[0].size(), total - 256);
                 if (total - tailStart > 1) {
                     dirty.subList(tailStart, total).sort((a, b) -> {
-                        double dax = (a.posX + 8) - sortX, day = (a.posY + 8) - sortY, daz = (a.posZ + 8) - sortZ;
-                        double dbx = (b.posX + 8) - sortX, dby = (b.posY + 8) - sortY, dbz = (b.posZ + 8) - sortZ;
-                        int c = Double.compare(dbx * dbx + dby * dby + dbz * dbz, dax * dax + day * day + daz * daz);
+                        int c = Double.compare(buildRank(b, sortX, sortY, sortZ), buildRank(a, sortX, sortY, sortZ));
                         return c != 0 ? c : Integer.compare(b.chunkIndex, a.chunkIndex);
                     });
                 }
@@ -177,10 +175,15 @@ public final class AsyncMesh {
             }
             int submittedFar = 0;
             while (!dirty.isEmpty() && submittedFar < budget) {
-                WorldRenderer w = dirty.remove(dirty.size() - 1);
+                // Nearest first from the sorted part. Sections added since the sort sit behind it, however far off they are: they wait for the next sort.
+                int sorted = Math.min(dirty.size(), lastDirtySize);
+                if (sorted == 0) sorted = dirty.size();
+                WorldRenderer w = dirty.remove(sorted - 1);
+                lastDirtySize = Math.min(lastDirtySize, sorted - 1);
                 if (w == null || !w.needsUpdate) continue;
                 if (!w.isInFrustum && submittedFar > 0) {
-                    dirty.add(w);
+                    dirty.add(sorted - 1, w);
+                    lastDirtySize = sorted;
                     break;
                 }
                 double dx = (w.posX + 8) - vx, dy = (w.posY + 8) - vy, dz = (w.posZ + 8) - vz;
@@ -193,7 +196,6 @@ public final class AsyncMesh {
                     submittedFar++;
                 }
             }
-            lastDirtySize = Math.min(lastDirtySize, dirty.size());
             return dirty.isEmpty();
         }
         lastSortNs = 0L;
@@ -217,7 +219,7 @@ public final class AsyncMesh {
                 dirty.set(i, null);
                 continue;
             }
-            double key = (w.isInFrustum ? 0.0 : 1e18) + d2;
+            double key = (w.isInFrustum ? 0.0 : 1e18) + buildRank(w, vx, vy, vz);
             if (bestCount == budget && key >= bestKey[budget - 1]) continue;
             int pos = bestCount < budget ? bestCount++ : budget - 1;
             while (pos > 0 && key < bestKey[pos - 1]) {
@@ -263,6 +265,15 @@ public final class AsyncMesh {
         }
         for (int i = total - 1; i >= write; i--) dirty.remove(i);
         return write == 0;
+    }
+
+    /**
+     * How soon a section should be built, lowest first: mostly by distance over the ground. Plain 3-D distance builds a sphere, so from up high
+     * the columns filled in piecemeal and the sky showed through between them.
+     */
+    private static double buildRank(WorldRenderer w, double x, double y, double z) {
+        double dx = (w.posX + 8) - x, dy = ((w.posY + 8) - y) * 0.25, dz = (w.posZ + 8) - z;
+        return dx * dx + dy * dy + dz * dz;
     }
 
     /** redirectCall of List.contains in RenderGlobal.sortAndRender: skip 15,000-entry O(n) scans while dirty queue is large. */
@@ -337,9 +348,11 @@ public final class AsyncMesh {
     // ---- worker thread -----------------------------------------------------------------------------
 
     /** Pure meshing: reads a ChunkCache snapshot and records vertices; touches no graphics state. */
-    static MeshResult buildMesh(WorldRenderer w, ChunkCache cache, MeshWorker worker, int generation) {
-        MeshResult res = new MeshResult(w, generation);
-        int x0 = w.posX, y0 = w.posY, z0 = w.posZ, x1 = w.posX + w.sizeWidth, y1 = w.posY + w.sizeHeight, z1 = w.posZ + w.sizeDepth;
+    static MeshResult buildMesh(MeshWorker.Job job, MeshWorker worker) {
+        WorldRenderer w = job.renderer;
+        ChunkCache cache = job.cache;
+        MeshResult res = new MeshResult(w, job.generation);
+        int x0 = job.x, y0 = job.y, z0 = job.z, x1 = x0 + w.sizeWidth, y1 = y0 + w.sizeHeight, z1 = z0 + w.sizeDepth;
         RenderBlocks rb = new RenderBlocks(cache);
         CapturingTessellator primaryCap = worker.primaryTess;
         CapturingTessellator cutoutCap = worker.cutoutTess;
@@ -377,12 +390,12 @@ public final class AsyncMesh {
                                 if (!cutoutStarted) {
                                     cutoutStarted = true;
                                     cap.startDrawingQuads();
-                                    cap.setTranslationD(-w.posX, -w.posY, -w.posZ);
+                                    cap.setTranslationD(-x0, -y0, -z0);
                                 }
                             } else if (!started) {
                                 started = true;
                                 cap.startDrawingQuads();
-                                cap.setTranslationD(-w.posX, -w.posY, -w.posZ);
+                                cap.setTranslationD(-x0, -y0, -z0);
                             }
                             boolean guardGrass = SPLIT_ALPHA && pass == 0 && dev.betavk.hooks.McCompat.isFancyGrass() && id == Block.grass.blockID;
                             if (guardGrass && cap.rawBufferIndex + 512 >= cap.bufferSize - 32) {
@@ -392,7 +405,7 @@ public final class AsyncMesh {
                             int prevIdx = cap.rawBufferIndex;
                             rendered |= rb.renderBlockByRenderType(b, x, y, z);
                             if (guardGrass && cap.rawBufferIndex > prevIdx) {
-                                cutoutStarted |= moveGrassOverlay(cap, prevIdx, cutoutCap, cutoutStarted, w.posX, w.posY, w.posZ);
+                                cutoutStarted |= moveGrassOverlay(cap, prevIdx, cutoutCap, cutoutStarted, x0, y0, z0);
                             }
                         }
                     }
@@ -512,7 +525,11 @@ public final class AsyncMesh {
         w.tileEntities.addAll(added);
         old.removeAll(w.tileEntityRenderers);
         w.tileEntities.removeAll(old);
+        // replayed into the display lists above, which hold their own copy
+        for (var draws : r.draws) for (Draw d : draws) d.recycle();
+        for (Draw d : r.cutoutDraws) d.recycle();
         if (HAS_IS_CHUNK_LIT) w.isChunkLit = r.lit;
+        if (!w.isInitialized) ChunkRise.built(w);
         w.isInitialized = true;
         CaveCull.set(w, r.visMask);
     }

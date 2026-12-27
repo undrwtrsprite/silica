@@ -141,7 +141,8 @@ public final class PatchSet implements dev.betavk.agent.PatchSet {
         }
         r.on(SRC + "ChunkProviderGenerate")
                 .atEnd("?<init>", "(L" + SRC + "World;J)V", gp, "registerMain")
-                .atStartReturnIfNotNull("provideChunk", "(II)L" + SRC + "Chunk;", gp, "take");
+                .atStartReturnIfNotNull("provideChunk", "(II)L" + SRC + "Chunk;", gp, "take")
+                .redirectStaticWrite("?populate", "(L" + SRC + "IChunkProvider;II)V", SRC + "BlockSand", "fallInstantly", lodHooks, "setFallInstantly");
         r.on(SRC + "World").replaceBody("updatingLighting", "()Z", wh, "updatingLighting");
         r.on(mcc)
                 .atStart("runTick", "()V", wh, "tick")

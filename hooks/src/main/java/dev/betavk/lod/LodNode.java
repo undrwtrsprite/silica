@@ -30,6 +30,7 @@ public final class LodNode {
     volatile int version;
     int lastSeenFrame;
     int opaqueList = -1, transList = -1;
+    float fade;   // drawn in part while handing over to or from a real chunk
     int bakedVersion = -1;
     int bakedLightSub = -1;
     boolean bakedFancy;

@@ -13,7 +13,8 @@ struct LogsView: View {
     }
 
     var body: some View {
-        Card(title: "Game output") {
+        let shown = self.shown   // up to 5000 lines, refreshed ten times a second while the game runs: build the list once
+        return Card(title: "Game output") {
             HStack(spacing: 10) {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)

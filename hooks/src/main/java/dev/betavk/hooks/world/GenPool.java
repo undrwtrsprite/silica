@@ -75,13 +75,20 @@ public final class GenPool {
     /** atEnd of ChunkProviderGenerate's constructor: the overworld's terrain provider was created (a new world). */
     public static void registerMain(ChunkProviderGenerate provider, World w, long s) {
         if (!HAS_BIOMES_FIELD || w instanceof GenWorld) return;   // our own worker instances or pre-Beta Alpha without biomesForGeneration
+        release();
+        main = provider;
+        world = w;
+        seed = s;
+    }
+
+    /** Drops every queued and finished chunk and the world they belong to. */
+    static void release() {
         epoch++;
         for (Job j : jobs.values()) j.state.set(3);
         jobs.clear();
         queue.clear();
-        main = provider;
-        world = w;
-        seed = s;
+        main = null;
+        world = null;
     }
 
     private static void start() {
@@ -113,13 +120,14 @@ public final class GenPool {
     /** First half of the game's chunk lighting pass (Chunk.func_1024_c): heightmap and sky light from the chunk's own blocks. Touches no other chunk. */
     static void heightAndSky(Chunk c) {
         int lowest = 127;
+        boolean sky = !dev.betavk.hooks.McCompat.isNether(c.worldObj);
         for (int x = 0; x < 16; x++) {
             for (int z = 0; z < 16; z++) {
                 int y = 127, base = x << 11 | z << 7;
                 while (y > 0 && Block.lightOpacity[c.blocks[base + y - 1] & 255] == 0) y--;
                 c.heightMap[z << 4 | x] = (byte) y;
                 if (y < lowest) lowest = y;
-                if (!dev.betavk.hooks.McCompat.isNether(c.worldObj)) {
+                if (sky) {
                     int level = 15, yy = 127;
                     do {
                         level -= Block.lightOpacity[c.blocks[base + yy] & 255];

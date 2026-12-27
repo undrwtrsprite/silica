@@ -38,6 +38,7 @@ enum Snapshots {
         state.install.prepared = .done("ok")
         state.install.assets = .done("ok")
         state.wizardOpen = false
+        state.whatsNewOpen = false
 
         let env = ProcessInfo.processInfo.environment
         let pageW = CGFloat(Double(env["SILICA_SNAPSHOT_WIDTH"] ?? "") ?? 1080)
@@ -95,6 +96,11 @@ enum Snapshots {
             state.updates.applyReleaseData(jsonData, current: AppVersion("0.3.6")!, quiet: true)
             write(root(.dark), "update-screen-dark", out, width: pageW, height: pageH)
         }
+
+        state.updates.dismissPrompt()
+        state.whatsNewOpen = true
+        write(root(.dark), "whats-new-dark", out, width: pageW, height: pageH)
+        state.whatsNewOpen = false
 
         write(
             DitherHorizonStage(vulkan: true, running: false, fixedTime: 7.5).environment(\.colorScheme, .dark),

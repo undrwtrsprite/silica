@@ -40,6 +40,13 @@ public final class Display {
     private static volatile int monitorRefreshHz = 60;
     private static GLFWErrorCallback errorCallback;
 
+    // -Dorg.lwjgl.vulkan.libname points at a real Vulkan loader (needed for the validation layers): GLFW has to be given the same one, before it starts.
+    static {
+        if (System.getProperty("org.lwjgl.vulkan.libname") != null) {
+            org.lwjgl.glfw.GLFWVulkan.glfwInitVulkanLoader(org.lwjgl.vulkan.VK.getFunctionProvider().getFunctionAddress("vkGetInstanceProcAddr"));
+        }
+    }
+
     private Display() {
     }
 
@@ -69,7 +76,7 @@ public final class Display {
 
     public static DisplayMode getDesktopDisplayMode() {
         if (!glfwInit()) throw new IllegalStateException("glfwInit failed");   // may be called before Display.create(); init is idempotent
-        GLFWVidMode vm = glfwGetVideoMode(glfwGetPrimaryMonitor());
+        GLFWVidMode vm = glfwGetVideoMode(currentMonitor());
         return new DisplayMode(vm.width(), vm.height());
     }
 
@@ -80,7 +87,7 @@ public final class Display {
     public static void setFullscreen(boolean fs) {
         fullscreen = fs;
         if (window == NULL) return;
-        long monitor = glfwGetPrimaryMonitor();
+        long monitor = currentMonitor();   // the one the window is on, not always the primary
         GLFWVidMode vm = glfwGetVideoMode(monitor);
         if (fs) {
             try (MemoryStack st = MemoryStack.stackPush()) {
@@ -96,7 +103,7 @@ public final class Display {
         } else {
             int w = savedW > 0 ? savedW : pendingMode.getWidth();
             int h = savedH > 0 ? savedH : pendingMode.getHeight();
-            glfwSetWindowMonitor(window, NULL, savedX > 0 ? savedX : 100, savedY > 0 ? savedY : 100, w, h, GLFW_DONT_CARE);
+            glfwSetWindowMonitor(window, NULL, savedW > 0 ? savedX : 100, savedW > 0 ? savedY : 100, w, h, GLFW_DONT_CARE);
         }
         if (openGlContext) glfwSwapInterval(vsync() ? 1 : 0);
         if (!Boolean.getBoolean("betavk.nograb")) {
@@ -127,7 +134,7 @@ public final class Display {
         if (!openGlContext) glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
         // No version hints: macOS then returns the legacy (2.1) compatibility context.
 
-        long monitor = fullscreen ? glfwGetPrimaryMonitor() : NULL;
+        long monitor = fullscreen ? requestedMonitor() : NULL;
         int w = pendingMode.getWidth(), h = pendingMode.getHeight();
         if (fullscreen) {
             GLFWVidMode vm = glfwGetVideoMode(monitor);
@@ -137,15 +144,11 @@ public final class Display {
         window = glfwCreateWindow(w, h, title, monitor, NULL);
         if (window == NULL) throw new LWJGLException("glfwCreateWindow failed");
 
-        if (!fullscreen && System.getProperty("betavk.monitor") != null) {   // -Dbetavk.monitor=N: open on that monitor (benchmarks)
-            org.lwjgl.PointerBuffer mons = glfwGetMonitors();
-            int mi = Integer.getInteger("betavk.monitor");
-            if (mons != null && mi >= 0 && mi < mons.remaining()) {
-                try (MemoryStack st = MemoryStack.stackPush()) {
-                    IntBuffer mx = st.mallocInt(1), my = st.mallocInt(1);
-                    glfwGetMonitorPos(mons.get(mi), mx, my);
-                    glfwSetWindowPos(window, mx.get(0) + 100, my.get(0) + 100);
-                }
+        if (!fullscreen && System.getProperty("betavk.monitor") != null) {
+            try (MemoryStack st = MemoryStack.stackPush()) {
+                IntBuffer mx = st.mallocInt(1), my = st.mallocInt(1);
+                glfwGetMonitorPos(requestedMonitor(), mx, my);
+                glfwSetWindowPos(window, mx.get(0) + 100, my.get(0) + 100);
             }
         }
         if (openGlContext) glfwMakeContextCurrent(window);
@@ -177,6 +180,43 @@ public final class Display {
         resized = false;
     }
 
+    /** -Dbetavk.monitor=N opens the window (or fullscreen) on that monitor; otherwise, and if N does not exist, the primary. */
+    private static long requestedMonitor() {
+        org.lwjgl.PointerBuffer mons = glfwGetMonitors();
+        Integer mi = Integer.getInteger("betavk.monitor");
+        return mi != null && mons != null && mi >= 0 && mi < mons.remaining() ? mons.get(mi) : glfwGetPrimaryMonitor();
+    }
+
+    /** The monitor the window is on: its fullscreen monitor, or the one holding the largest part of it. */
+    private static long currentMonitor() {
+        if (window == NULL) return requestedMonitor();
+        long best = glfwGetWindowMonitor(window);
+        if (best != NULL) return best;
+        best = glfwGetPrimaryMonitor();
+        org.lwjgl.PointerBuffer mons = glfwGetMonitors();
+        if (mons == null) return best;
+        try (MemoryStack st = MemoryStack.stackPush()) {
+            IntBuffer wx = st.mallocInt(1), wy = st.mallocInt(1), ww = st.mallocInt(1), wh = st.mallocInt(1);
+            IntBuffer mx = st.mallocInt(1), my = st.mallocInt(1);
+            glfwGetWindowPos(window, wx, wy);
+            glfwGetWindowSize(window, ww, wh);
+            long maxArea = 0;
+            for (int i = 0; i < mons.remaining(); i++) {
+                long m = mons.get(i);
+                GLFWVidMode vm = glfwGetVideoMode(m);
+                if (vm == null) continue;
+                glfwGetMonitorPos(m, mx, my);
+                long area = (long) Math.max(0, Math.min(wx.get(0) + ww.get(0), mx.get(0) + vm.width()) - Math.max(wx.get(0), mx.get(0)))
+                        * Math.max(0, Math.min(wy.get(0) + wh.get(0), my.get(0) + vm.height()) - Math.max(wy.get(0), my.get(0)));
+                if (area > maxArea) {
+                    maxArea = area;
+                    best = m;
+                }
+            }
+        }
+        return best;
+    }
+
     /** Refresh rate (Hz) of the monitor that currently holds the window (cached, updated on move/resize/fullscreen). */
     public static int getRefreshRate() {
         return monitorRefreshHz;
@@ -184,34 +224,7 @@ public final class Display {
 
     private static void updateRefreshRate() {
         if (window == NULL) return;
-        long best = glfwGetWindowMonitor(window);
-        if (best == NULL) {
-            org.lwjgl.PointerBuffer mons = glfwGetMonitors();
-            if (mons != null && mons.remaining() > 0) {
-                try (MemoryStack st = MemoryStack.stackPush()) {
-                    IntBuffer wx = st.mallocInt(1), wy = st.mallocInt(1), ww = st.mallocInt(1), wh = st.mallocInt(1);
-                    IntBuffer mx = st.mallocInt(1), my = st.mallocInt(1);
-                    glfwGetWindowPos(window, wx, wy);
-                    glfwGetWindowSize(window, ww, wh);
-                    int x0 = wx.get(0), y0 = wy.get(0), x1 = x0 + ww.get(0), y1 = y0 + wh.get(0);
-                    long maxArea = -1L;
-                    for (int i = 0; i < mons.remaining(); i++) {
-                        long m = mons.get(i);
-                        GLFWVidMode vm = glfwGetVideoMode(m);
-                        if (vm == null) continue;
-                        glfwGetMonitorPos(m, mx, my);
-                        int ox = Math.max(0, Math.min(x1, mx.get(0) + vm.width()) - Math.max(x0, mx.get(0)));
-                        int oy = Math.max(0, Math.min(y1, my.get(0) + vm.height()) - Math.max(y0, my.get(0)));
-                        long area = (long) ox * oy;
-                        if (area > maxArea) {
-                            maxArea = area;
-                            best = m;
-                        }
-                    }
-                }
-            }
-            if (best == NULL) best = glfwGetPrimaryMonitor();
-        }
+        long best = currentMonitor();
         GLFWVidMode vm = best != NULL ? glfwGetVideoMode(best) : null;
         if (vm != null && vm.refreshRate() > 0) monitorRefreshHz = vm.refreshRate();
     }

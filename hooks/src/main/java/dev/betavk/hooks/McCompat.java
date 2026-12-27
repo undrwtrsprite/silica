@@ -733,13 +733,26 @@ public final class McCompat {
     }
 
     private static final class Nether {
+        /** Which field says so differs between versions. Looked up once per provider class: this is asked for every column of every new chunk. */
+        private static final ClassValue<Field> FLAG = new ClassValue<>() {
+            @Override protected Field computeValue(Class<?> c) {
+                for (String name : new String[]{"isNether", "isHellWorld", "worldType"}) {
+                    try { return c.getField(name); } catch (NoSuchFieldException ignored) {}
+                }
+                return null;
+            }
+        };
+
         static boolean check(World w) {
             Object wp = w.worldProvider;
             if (wp == null) return false;
-            try { return wp.getClass().getField("isNether").getBoolean(wp); } catch (Throwable ignored) {}
-            try { return wp.getClass().getField("isHellWorld").getBoolean(wp); } catch (Throwable ignored) {}
-            try { return wp.getClass().getField("worldType").getInt(wp) == -1; } catch (Throwable ignored) {}
-            return false;
+            Field f = FLAG.get(wp.getClass());
+            if (f == null) return false;
+            try {
+                return f.getType() == boolean.class ? f.getBoolean(wp) : f.getInt(wp) == -1;
+            } catch (IllegalAccessException e) {
+                return false;
+            }
         }
     }
 

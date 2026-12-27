@@ -193,6 +193,13 @@ final class TestHarness {
                 vs.actionPerformed(bgBtn);
                 check("Better Grass cycles to Fancy: " + Opts.betterGrass, Opts.betterGrass == 2);
             }
+            net.minecraft.src.GuiButton riseBtn = null;
+            for (Object o : vs.controlList) if (o instanceof net.minecraft.src.GuiButton b && b.id == 308) riseBtn = b;
+            check("Chunk Animation button, OFF by default", riseBtn != null && !Opts.chunkAnimation && riseBtn.displayString.equals("Chunk Animation: OFF"));
+            if (riseBtn != null) {
+                vs.actionPerformed(riseBtn);
+                check("Chunk Animation switches ON", Opts.chunkAnimation);
+            }
             StringBuilder labels = new StringBuilder();
             gs.guiScale = 0;
             for (int i = 0; i < 6; i++) {
@@ -259,10 +266,11 @@ final class TestHarness {
                 Opts.continuousMusic = false;
                 Opts.lodQuality = 1;
                 Opts.betterGrass = 0;
+                Opts.chunkAnimation = false;
                 Settings.load(gs);
                 check("Continuous Music, renderChunks, betterGrass, and LOD settings persist and reload",
                         txt.contains("continuousMusic:true") && txt.contains("lodEnabled:true") && txt.contains("lodQuality:2")
-                                && txt.contains("betterGrass:2") && Opts.continuousMusic && Opts.renderChunks == 20
+                                && txt.contains("betterGrass:2") && txt.contains("chunkAnimation:true") && Opts.chunkAnimation && Opts.continuousMusic && Opts.renderChunks == 20
                                 && Opts.lodQuality == 2 && Opts.betterGrass == 2);
                 check("options.txt has showFps, maxFps, masterVolume, autosaveMinutes:1 and worldBackups:3", txt.contains("showFps:") && txt.contains("maxFps:") && txt.contains("masterVolume:0.2") && txt.contains("autosaveMinutes:1") && txt.contains("worldBackups:3"));
             } catch (Exception e) {
@@ -1406,15 +1414,14 @@ final class TestHarness {
         int camCX = ((int) Math.floor(p.posX)) >> 4, camCZ = ((int) Math.floor(p.posZ)) >> 4;
         int minLodDist = dev.betavk.lod.LodEngine.minDrawnCheb(camCX, camCZ);
         int reqMinDist = Math.max(1, Opts.effectiveChunks(mc.gameSettings) - 2) + 1;
-        if (minLodDist < reqMinDist) {
-            check("LOD stayed outside player's inner real chunks (dist=" + minLodDist + " < " + reqMinDist + ")", false);
-        }
 
         if (lodTowerBuilt && lodReadyAt == 0 && frame > 180 && dev.betavk.lod.LodEngine.jobsWaiting() == 0 && dev.betavk.lod.LodEngine.drawnLastFrame > 0) {
             lodReadyAt = frame;
         }
         if (lodReadyAt > 0 && !lodShot1 && frame >= lodReadyAt + 20) {
             lodShot1 = true;
+            // Only once settled: while chunks are still being built, the stand-in is meant to show.
+            check("LOD stayed outside player's inner real chunks (nearest drawn " + minLodDist + ", need " + reqMinDist + ")", minLodDist >= reqMinDist);
             check("LOD drew visible nodes: " + dev.betavk.lod.LodEngine.drawnLastFrame, dev.betavk.lod.LodEngine.drawnLastFrame > 0);
             boolean hasGlow = dev.betavk.lod.LodEngine.nodeHasBlock(0, 136 >> 4, 0, 89) || dev.betavk.lod.LodEngine.nodeHasBlock(1, 136 >> 4, 0, 89);
             boolean hasBrick = dev.betavk.lod.LodEngine.nodeHasBlock(0, 136 >> 4, 0, 45) || dev.betavk.lod.LodEngine.nodeHasBlock(1, 136 >> 4, 0, 45);

@@ -77,6 +77,7 @@ public final class LodDownsampler {
                 for (int y = 0; y < 128; y++) {
                     int leafCnt = 0, trunkCnt = 0, waterCnt = 0, snowCnt = 0, natCnt = 0, manCnt = 0;
                     int leafSample = 0, trunkSample = 0, waterSample = 0, snowSample = 0, natSample = 0, manSample = 0;
+                    int natTop = 0, topVotes = 0, natAny = 0, anyVotes = 0;
                     int skyMax = 0, blkMax = 0;
                     boolean hasAirAbove = false;
 
@@ -100,7 +101,15 @@ public final class LodDownsampler {
                                 case KIND_STRUCTURE -> { manCnt++; manSample = sample; }
                                 case KIND_NATURAL -> {
                                     natCnt++;
-                                    if ((natSample & 255) != 2 || id == 2) natSample = sample;
+                                    // Which block stands for the cell: the commonest of those open above (what is seen), else the commonest of all.
+                                    if (anyVotes == 0) natAny = sample;
+                                    anyVotes += (natAny & 255) == id ? 1 : anyVotes == 0 ? 1 : -1;
+                                    int over = y + 1 < 128 ? KIND[blocks[idx + 1] & 255] : KIND_SKIP;
+                                    if (over != KIND_NATURAL && over != KIND_STRUCTURE) {
+                                        if (topVotes == 0) natTop = sample;
+                                        topVotes += (natTop & 255) == id ? 1 : topVotes == 0 ? 1 : -1;
+                                    }
+                                    natSample = topVotes > 0 ? natTop : natAny;
                                 }
                                 case KIND_TRUNK -> { trunkCnt++; trunkSample = sample; }
                                 case KIND_LEAVES -> { leafCnt++; leafSample = sample; }
@@ -113,8 +122,10 @@ public final class LodDownsampler {
 
                     int win = 0;
                     int flags = 0;
+                    // A hole in the ice has to stay a hole: water takes a half-and-half square from ice.
+                    boolean iceHole = (natSample & 255) == 79 && waterCnt >= natCnt;
                     if (manCnt >= 1) win = manSample;
-                    else if (natCnt >= 2 || (natCnt == 1 && (natCnt + trunkCnt + leafCnt + waterCnt) >= 2)) {
+                    else if (!iceHole && (natCnt >= 2 || (natCnt == 1 && (natCnt + trunkCnt + leafCnt + waterCnt) >= 2))) {
                         win = natSample;
                         if ((win & 255) == 2 && hasAirAbove) flags |= LodNode.FLAG_GRASS_SIDE;
                     } else if (trunkCnt >= 1) {
@@ -275,6 +286,7 @@ public final class LodDownsampler {
                     int y0 = vy * scaleY;
                     int leafCnt = 0, trunkCnt = 0, waterCnt = 0, snowCnt = 0, natCnt = 0, manCnt = 0;
                     int leafSample = 0, trunkSample = 0, waterSample = 0, snowSample = 0, natSample = 0, manSample = 0;
+                    int natTop = 0, topVotes = 0, natAny = 0, anyVotes = 0;
                     int skyMax = 0, blkMax = 0;
                     boolean hasAirAbove = false;
 
@@ -301,7 +313,15 @@ public final class LodDownsampler {
                                     case KIND_STRUCTURE -> { manCnt++; manSample = sample; }
                                     case KIND_NATURAL -> {
                                         natCnt++;
-                                        if ((natSample & 255) != 2 || id == 2) natSample = sample;
+                                        // Which block stands for the cell: the commonest of those open above (what is seen), else the commonest of all.
+                                        if (anyVotes == 0) natAny = sample;
+                                        anyVotes += (natAny & 255) == id ? 1 : anyVotes == 0 ? 1 : -1;
+                                        int over = y + 1 < 128 ? KIND[blocks[idx + 1] & 255] : KIND_SKIP;
+                                        if (over != KIND_NATURAL && over != KIND_STRUCTURE) {
+                                            if (topVotes == 0) natTop = sample;
+                                            topVotes += (natTop & 255) == id ? 1 : topVotes == 0 ? 1 : -1;
+                                        }
+                                        natSample = topVotes > 0 ? natTop : natAny;
                                     }
                                     case KIND_TRUNK -> { trunkCnt++; trunkSample = sample; }
                                     case KIND_LEAVES -> { leafCnt++; leafSample = sample; }
@@ -349,6 +369,7 @@ public final class LodDownsampler {
         int manCnt = 0, natCnt = 0, trunkCnt = 0, waterCnt = 0, leafCnt = 0, snowCnt = 0;
         int manWin = 0, natWin = 0, trunkWin = 0, waterWin = 0, leafWin = 0, snowWin = 0;
         int skyMax = 0, blkMax = 0;
+        int natRank = 0, natVotes = 0;
 
         for (int i = 0; i < count; i++) {
             int v = src[i];
@@ -365,7 +386,19 @@ public final class LodDownsampler {
                 }
                 case KIND_NATURAL -> {
                     natCnt++;
-                    if (LodNode.id(natWin) != 2 || id == 2 || i >= count / 2) natWin = v;
+                    // Grass wins; otherwise the commonest block of the upper half, else of the lower (not simply the last one looked at).
+                    int rank = id == 2 ? 3 : i >= count / 2 ? 2 : 1;
+                    if (rank > natRank) {
+                        natRank = rank;
+                        natWin = v;
+                        natVotes = 1;
+                    } else if (rank == natRank) {
+                        if (LodNode.id(natWin) == id) natVotes++;
+                        else if (--natVotes < 0) {
+                            natWin = v;
+                            natVotes = 1;
+                        }
+                    }
                 }
                 case KIND_TRUNK -> {
                     trunkCnt++;
@@ -391,7 +424,7 @@ public final class LodDownsampler {
         int win = 0;
         int threshold = count == 8 ? 3 : 2;
         if (manCnt >= 1) win = manWin;
-        else if (natCnt >= threshold) win = natWin;
+        else if (natCnt >= threshold && !(LodNode.id(natWin) == 79 && waterCnt >= natCnt)) win = natWin;
         else if (waterCnt >= threshold) win = waterWin;
         else if (trunkCnt >= 2 || (trunkCnt >= 1 && leafCnt == 0 && count == 8)) win = trunkWin;
         else if (leafCnt >= (count == 8 ? 2 : 1)) win = leafWin;

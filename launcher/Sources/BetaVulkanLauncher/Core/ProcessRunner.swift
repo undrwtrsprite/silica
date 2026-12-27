@@ -12,8 +12,13 @@ enum ProcessRunner {
         p.standardOutput = out
         p.standardError = err
         try p.run()
+        // Both pipes are drained at once: a tool that fills one while we wait on the other would never exit.
+        let errReader = DispatchGroup()
+        let errBox = DataBox()
+        DispatchQueue.global().async(group: errReader) { errBox.data = err.fileHandleForReading.readDataToEndOfFile() }
         let outData = out.fileHandleForReading.readDataToEndOfFile()
-        let errData = err.fileHandleForReading.readDataToEndOfFile()
+        errReader.wait()
+        let errData = errBox.data
         p.waitUntilExit()
         let text = String(decoding: captureStderr ? errData + outData : outData, as: UTF8.self)
         guard p.terminationStatus == 0 else {
@@ -21,4 +26,9 @@ enum ProcessRunner {
         }
         return text
     }
+}
+
+/// Carries stderr from the reader queue; the dispatch group orders the write before the read.
+private final class DataBox: @unchecked Sendable {
+    var data = Data()
 }

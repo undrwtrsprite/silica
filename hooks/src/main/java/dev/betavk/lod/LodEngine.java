@@ -31,9 +31,9 @@ public final class LodEngine {
     }
 
     private static final int WORKERS = Integer.getInteger("betavk.lodworkers",
-            Math.max(2, Math.min(6, Runtime.getRuntime().availableProcessors() - 2)));
+            Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors() / 2 - 1)));
     private static final int UPLOAD_BUDGET_INTS = Integer.getInteger("betavk.lodbudget", 800_000);
-    private static final long MAX_CACHE_BYTES = (long) Integer.getInteger("betavk.lodcachemb", 96) << 20;
+    private static final long MAX_CACHE_BYTES = (long) Integer.getInteger("betavk.lodcachemb", 160) << 20;
     private static final int GPU_EVICT_FRAMES = 900;
     private static final int DATA_QUEUE_CAP = 8192;
 
@@ -67,6 +67,13 @@ public final class LodEngine {
 
     public static int jobsWaiting() {
         return jobs.size() + done.size();
+    }
+
+    /** Test helper: what the LOD system is holding. "orphans" are built nodes nothing tracks any more, so they can never be freed or refreshed. */
+    public static String memoryStats() {
+        int orphans = 0;
+        for (var e : readyNodes.entrySet()) if (nodes.get(e.getKey()) != e.getValue()) orphans++;
+        return "lod nodes " + nodes.size() + ", built " + readyNodes.size() + ", orphans " + orphans;
     }
 
     /** Test helper: true if a built LOD node contains any voxel with the given block ID. */
@@ -130,6 +137,8 @@ public final class LodEngine {
             if (n.transList >= 0) pendingDelete.add(n.transList);
         }
         nodes.clear();
+        // Freed now rather than on the next world render: the title screen never renders one.
+        deletePendingLists();
         LodChunkSource.reset(w);
         activeWorld = w;
         worldSeed = dev.betavk.hooks.McCompat.worldSeed(w);
@@ -170,6 +179,8 @@ public final class LodEngine {
         }
     }
 
+    private static final boolean ORDER_TEST = Boolean.getBoolean("betavk.test.order");
+
     private static void startWorkers() {
         if (workersStarted) return;
         workersStarted = true;
@@ -208,6 +219,8 @@ public final class LodEngine {
         }
         // Unloaded outer horizon edge: hide underground skirts below sea level so the world edge doesn't hang stone walls into the void.
         if (wy < 62) return LodNode.pack(1, 0, 0, 0, 0);
+        // At the surface of the sea, take it that the water carries on: treating it as air draws a wall of water down the edge of every tile.
+        if (wy <= 64) return LodNode.pack(9, 0, 15, 0, 0);
         return LodNode.pack(0, 0, 15, 0, 0);
     }
 
@@ -321,12 +334,13 @@ public final class LodEngine {
                                 if (cLvl == 1) {
                                     LodDownsampler.fromChunk(LodChunkSource.fetch(cgx, cgz, wg), child);
                                     child.dataDirty = false;
-                                    readyNodes.put(ck, child);
+                                    publish(ck, child);
                                     LodDiskCache.saveAsync(child);
                                 } else {
                                     child = ensureData(wg, cLvl, cgx, cgz, ep);
                                 }
                             }
+                            if (child == null) return null;   // evicted or the world changed while building
                             ch[(dz << 1) | dx] = child;
                         }
                     }
@@ -336,11 +350,17 @@ public final class LodEngine {
             }
             if (ep != epoch) return null;
             n.dataDirty = false;
-            readyNodes.put(k, n);
+            publish(k, n);
             if (!loadedFromDisk) LodDiskCache.saveAsync(n);
         }
         buildLocks.remove(k);
         return n;
+    }
+
+    /** Worker: offers a built node to the others, unless the game thread evicted it meanwhile (it would then be held, and never refreshed, forever). */
+    private static void publish(long k, LodNode n) {
+        readyNodes.put(k, n);
+        if (nodes.get(k) != n) readyNodes.remove(k, n);
     }
 
     private static void buildCoarseProcedural(LodChunkSource.WorkerGen wg, LodNode out, int ep) {
@@ -350,7 +370,11 @@ public final class LodEngine {
         for (int dz = 0; dz < span; dz++) {
             for (int dx = 0; dx < span; dx++) {
                 if (ep != epoch) return;
-                LodChunkSource.ChunkSnap snap = LodChunkSource.fetch(cx0 + dx, cz0 + dz, wg, false);
+                wg.caves = out.level < 3;
+                wg.decorate = out.level < 4;   // in the farthest tiles (16 x 4 x 16 blocks a cell) a tree is not a cell's worth of anything
+                LodChunkSource.ChunkSnap snap = LodChunkSource.fetch(cx0 + dx, cz0 + dz, wg);
+                wg.caves = true;
+                wg.decorate = true;
                 LodDownsampler.fromChunkCoarse(snap, out, dx, dz);
             }
         }
@@ -387,7 +411,7 @@ public final class LodEngine {
      * True if chunk (cx, cz) has its active in-frustum RenderGlobal sections built (ignoring sealed underground cy=0
      * sections culled by CaveCull so surface chunks in front of the player are never overwritten by LOD1).
      */
-    private static boolean isRealChunkCovered(RenderGlobal rg, int cx, int cz) {
+    static boolean isRealChunkCovered(RenderGlobal rg, int cx, int cz) {
         WorldRenderer[] wrs = rg.worldRenderers;
         int W = rg.renderChunksWide, T = rg.renderChunksTall, D = rg.renderChunksDeep;
         if (wrs == null || W <= 0 || T <= 0 || D <= 0) return false;
@@ -400,13 +424,84 @@ public final class LodEngine {
         for (int cy = 0; cy < T; cy++) {
             WorldRenderer w = wrs[(gz * T + cy) * W + gx];
             if (w.isInitialized) {
+                if (dev.betavk.hooks.mesh.ChunkRise.rising(w)) return false;   // keep the stand-in under a column that is still rising
                 anyInit = true;
                 if (cy >= 1 && cy <= 5) groundInit = true;
-            } else if (w.isInFrustum && cy >= 1 && cy <= 4) {
-                return false;
+            } else if (w.isInFrustum && cy >= 1) {
+                return false;   // a section on screen is still to be built, hilltops included
             }
         }
         return groundInit || anyInit;
+    }
+
+    /**
+     * Test helper: chunks within the render distance and on screen that show neither finished real terrain nor a drawn LOD node. Judges "finished"
+     * itself (every on-screen section above the lowest built), so it does not share the renderer's own idea of covered.
+     */
+    public static int nearHoles(Minecraft mc) {
+        RenderGlobal rg = mc.renderGlobal;
+        WorldRenderer[] wrs = rg.worldRenderers;
+        var p = mc.thePlayer;
+        int pcx = (int) Math.floor(p.posX) >> 4, pcz = (int) Math.floor(p.posZ) >> 4;
+        int r = Opts.effectiveChunks(mc.gameSettings) - 1, holes = 0;
+        int W = rg.renderChunksWide, T = rg.renderChunksTall, D = rg.renderChunksDeep;
+        for (int cx = pcx - r; cx <= pcx + r; cx++) {
+            for (int cz = pcz - r; cz <= pcz + r; cz++) {
+                if (!sharedFrustum.isBoxInFrustum(cx * 16.0, 56.0, cz * 16.0, cx * 16.0 + 16, 72.0, cz * 16.0 + 16)) continue;
+                boolean real = true;
+                for (int cy = 1; cy < T && real; cy++) {
+                    WorldRenderer w = wrs[(Math.floorMod(cz, D) * T + cy) * W + Math.floorMod(cx, W)];
+                    real = w.posX == cx << 4 && w.posZ == cz << 4 && (!w.isInFrustum || w.isInitialized);
+                }
+                if (real) continue;
+                boolean drawn = false;
+                for (LodNode n : visible) {
+                    int x0 = n.gx * n.span, z0 = n.gz * n.span;
+                    if (cx >= x0 && cx < x0 + n.span && cz >= z0 && cz < z0 + n.span) {
+                        drawn = true;
+                        break;
+                    }
+                }
+                if (!drawn) holes++;
+            }
+        }
+        return holes;
+    }
+
+    /**
+     * Test helper, for terrain without stand-ins: on-screen chunks within the render distance that are still missing although a chunk at least two
+     * further away is already showing (the gaps of sky in the middle of loaded ground).
+     */
+    public static int outOfOrder(Minecraft mc) {
+        RenderGlobal rg = mc.renderGlobal;
+        var p = mc.thePlayer;
+        int pcx = (int) Math.floor(p.posX) >> 4, pcz = (int) Math.floor(p.posZ) >> 4;
+        int r = Opts.effectiveChunks(mc.gameSettings) - 1;
+        double farthest = 0;
+        List<Double> missing = new ArrayList<>();
+        for (int cx = pcx - r; cx <= pcx + r; cx++) {
+            for (int cz = pcz - r; cz <= pcz + r; cz++) {
+                if (!sharedFrustum.isBoxInFrustum(cx * 16.0, 56.0, cz * 16.0, cx * 16.0 + 16, 72.0, cz * 16.0 + 16)) continue;
+                double d = Math.hypot(cx - pcx, cz - pcz);
+                if (isRealChunkCovered(rg, cx, cz)) farthest = Math.max(farthest, d);
+                else missing.add(d);
+            }
+        }
+        int n = 0;
+        for (double d : missing) if (d < farthest - 2) n++;
+        return n;
+    }
+
+    public static boolean hasStandIn(int cx, int cz) {
+        return Opts.lodEnabled && (isListed(0, cx, cz) || isListed(1, cx, cz));
+    }
+
+    static long nextFrame() {
+        return frameNo + 1;
+    }
+
+    private static boolean isListed(int level, int cx, int cz) {
+        return selectedKeys.contains(key(level, cx, cz)) && isNodeBaked(level, cx, cz);
     }
 
     private static boolean isNodeBaked(int level, int gx, int gz) {
@@ -439,8 +534,7 @@ public final class LodEngine {
         double d = Math.hypot(dx, dz);
         if (d > maxBlocks) return true;
         if (level == 1) {
-            int cheb = Math.max(Math.abs(gx - camCX), Math.abs(gz - camCZ));
-            if (cheb <= innerSafe || isRealChunkCovered(rg, gx, gz)) return true;
+            if (isRealChunkCovered(rg, gx, gz)) return true;
             int targetLvl = (outMaxDist[0] > 0 && d < outMaxDist[0]) ? 0 : 1;
             return isNodeBaked(targetLvl, gx, gz);
         }
@@ -475,8 +569,7 @@ public final class LodEngine {
         }
         int chosen = level;
         if (level == 1) {
-            int cheb = Math.max(Math.abs(gx - camCX), Math.abs(gz - camCZ));
-            if (cheb <= innerSafe || isRealChunkCovered(rg, gx, gz)) return;
+            if (isRealChunkCovered(rg, gx, gz)) return;
             if (outMaxDist[0] > 0 && d < outMaxDist[0]) chosen = 0;
         }
         LodNode n = trackNode(chosen, gx, gz, d);
@@ -485,9 +578,7 @@ public final class LodEngine {
 
     private static boolean canCoverBaked(RenderGlobal rg, int level, int gx, int gz, int camCX, int camCZ, int innerSafe) {
         if (level == 1) {
-            int cheb = Math.max(Math.abs(gx - camCX), Math.abs(gz - camCZ));
-            if (cheb <= innerSafe || isRealChunkCovered(rg, gx, gz)) return true;
-            return isNodeBaked(1, gx, gz) || isNodeBaked(0, gx, gz);
+            return isRealChunkCovered(rg, gx, gz) || isNodeBaked(1, gx, gz) || isNodeBaked(0, gx, gz);
         }
         if (isNodeBaked(level, gx, gz)) return true;
         for (int cz = 0; cz < 2; cz++) {
@@ -500,8 +591,7 @@ public final class LodEngine {
 
     private static void emitBakedCover(RenderGlobal rg, int level, int gx, int gz, int camCX, int camCZ, int innerSafe, double d) {
         if (level == 1) {
-            int cheb = Math.max(Math.abs(gx - camCX), Math.abs(gz - camCZ));
-            if (cheb <= innerSafe || isRealChunkCovered(rg, gx, gz)) return;
+            if (isRealChunkCovered(rg, gx, gz) && !isNodeBaked(1, gx, gz) && !isNodeBaked(0, gx, gz)) return;
             int pick = isNodeBaked(1, gx, gz) ? 1 : 0;
             selectedList.add(trackNode(pick, gx, gz, d));
             return;
@@ -529,7 +619,7 @@ public final class LodEngine {
         // Subdivide into finer level if closer than child's range threshold, holding a ready parent as seamless fallback.
         if (level > 1 && d < outMaxDist[level - 1]) {
             LodNode parent = nodes.get(key(level, gx, gz));
-            if (parent != null && parent.dataReady && parent.opaqueList >= 0) {
+            if (d > Opts.effectiveChunks(rg.mc.gameSettings) * 16.0 && parent != null && parent.dataReady && parent.opaqueList >= 0) {
                 boolean ready = true;
                 for (int cz = 0; cz < 2 && ready; cz++) {
                     for (int cx = 0; cx < 2; cx++) {
@@ -563,8 +653,14 @@ public final class LodEngine {
         if (level == 1) {
             int cheb = Math.max(Math.abs(gx - camCX), Math.abs(gz - camCZ));
             int target = (outMaxDist[0] > 0 && d < outMaxDist[0]) ? 0 : 1;
-            if (cheb <= innerSafe || isRealChunkCovered(rg, gx, gz)) {
-                if (cheb >= Math.max(1, innerSafe - 3)) {
+            if (isRealChunkCovered(rg, gx, gz)) {
+                // Real terrain is showing. A stand-in that already exists stays listed (the draw loop skips it while the real one is complete),
+                // so it appears the very frame a section here is dropped for rebuilding: flying back used to open holes of sky.
+                if (isNodeBaked(target, gx, gz)) {
+                    selectedList.add(trackNode(target, gx, gz, d));
+                } else if (isNodeBaked(1 - target, gx, gz)) {
+                    selectedList.add(trackNode(1 - target, gx, gz, d));
+                } else if (cheb >= Math.max(1, innerSafe - 3)) {
                     LodNode warm = trackNode(target, gx, gz, d);
                     if (warm.dataReady && warm.opaqueList < 0) pendingMesh.add(warm);
                 }
@@ -604,12 +700,19 @@ public final class LodEngine {
         selectedList.add(trackNode(chosenLevel, gx, gz, d));
     }
 
+    private static void deletePendingLists() {
+        for (int l : pendingDelete) Gfx.glDeleteLists(l, 1);
+        pendingDelete.clear();
+    }
+
     private static void flushUploads() {
         BuiltMesh r;
         int budget = UPLOAD_BUDGET_INTS;
         while (budget > 0 && (r = done.poll()) != null) {
             if (r.epoch != epoch || r.version != r.node.version) continue;
             LodNode n = r.node;
+            // Evicted while its mesh was being built: lists recorded for it now would never be deleted.
+            if (nodes.get(key(n.level, n.gx, n.gz)) != n) continue;
             if (r.mesh.opaqueVerts > 0) {
                 n.opaqueList = LodMesher.recordList(n.opaqueList, r.mesh.opaque, r.mesh.opaqueVerts, r.mesh.quads);
             } else if (n.opaqueList >= 0) {
@@ -638,7 +741,7 @@ public final class LodEngine {
         double maxBlocks = lod * 16.0;
 
         int q = Opts.lodQuality;
-        int l0Cut = q == 2 ? (int) (realBlocks + 64.0) : (q == 1 ? (int) (realBlocks + 32.0) : 0);
+        int l0Cut = q == 2 ? (int) (realBlocks + 128.0) : (q == 1 ? (int) (realBlocks + 80.0) : 0);
         int l1Cut = (int) Math.max(realBlocks * 1.5 + 160.0, realBlocks + (q == 2 ? 320.0 : (q == 1 ? 256.0 : 192.0)));
         int l2Cut = (int) (realBlocks * 1.5 + (q == 2 ? 640.0 : 480.0));
         int l3Cut = (int) (realBlocks * 1.5 + (q == 2 ? 1200.0 : 960.0));
@@ -697,8 +800,8 @@ public final class LodEngine {
                     long k = key(n.level, n.gx, n.gz);
                     if (n.opaqueList >= 0) pendingDelete.add(n.opaqueList);
                     if (n.transList >= 0) pendingDelete.add(n.transList);
+                    nodes.remove(k);   // before readyNodes: publish() relies on this order
                     readyNodes.remove(k);
-                    nodes.remove(k);
                     cacheBytes -= (long) n.vox.length * 4L;
                 }
             }
@@ -707,12 +810,11 @@ public final class LodEngine {
 
     /** Pass 0 (opaque + alpha cutout leaves). Called immediately after RenderGlobal pass 0. */
     public static void renderPass0(Minecraft mc, EntityLiving ent, float pt) {
-        if (!pendingDelete.isEmpty()) {
-            for (int l : pendingDelete) Gfx.glDeleteLists(l, 1);
-            pendingDelete.clear();
-        }
+        deletePendingLists();
+        LodHooks.flushEdits();
         visible.clear();
         visibleTrans.clear();
+        if (ent != null && ORDER_TEST) sharedFrustum.setPosition(ent.posX, ent.posY, ent.posZ);
         if (!isActive(mc) || ent == null) return;
         startWorkers();
         flushUploads();
@@ -735,7 +837,6 @@ public final class LodEngine {
 
         sharedFrustum.setPosition(camX, camY, camZ);
         RenderGlobal rg = mc.renderGlobal;
-        int innerSafe = Math.max(1, Opts.effectiveChunks(mc.gameSettings) - 2);
         int skySub = mc.theWorld.skylightSubtracted;
         boolean fancy = mc.gameSettings.fancyGraphics;
         int betterGrass = Opts.betterGrass;
@@ -744,9 +845,14 @@ public final class LodEngine {
         for (int i = 0, sz = selectedList.size(); i < sz; i++) {
             LodNode n = selectedList.get(i);
             if (!n.dataReady) continue;
+            n.fade = 0F;
             if (n.level <= 1) {
-                int cheb = Math.max(Math.abs(n.gx - camCX), Math.abs(n.gz - camCZ));
-                if (cheb <= innerSafe || isRealChunkCovered(rg, n.gx, n.gz)) continue;
+                if (isRealChunkCovered(rg, n.gx, n.gz)) {   // otherwise the stand-in is drawn whole, whatever the real side decided
+                    if (!Handover.active(frameNo) || Handover.near(n.gx, n.gz)) continue;
+                    float real = Handover.share(rg, n.gx, n.gz, frameNo);
+                    if (real >= 1F) continue;
+                    n.fade = -real;   // the pixels the real chunk is not drawing
+                }
             }
 
             double size = n.span * 16.0;
@@ -816,6 +922,7 @@ public final class LodEngine {
             for (int i = 0, sz = list.size(); i < sz; i++) {
                 LodNode n = list.get(i);
                 double size = n.span * 16.0;
+                if (vk != null) vk.setFade(n.fade);
                 Gfx.glPushMatrix();
                 Gfx.glTranslatef((float) (n.gx * size - camX), (float) (-camY), (float) (n.gz * size - camZ));
                 Gfx.glCallList(pass1 ? n.transList : n.opaqueList);
@@ -823,6 +930,7 @@ public final class LodEngine {
             }
         } finally {
             if (vk != null) {
+                vk.setFade(0F);
                 vk.setTiledAtlas(false);
             } else {
                 Gfx.glEnable(Gfx.GL_TEXTURE_2D);

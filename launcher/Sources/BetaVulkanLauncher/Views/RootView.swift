@@ -12,6 +12,8 @@ struct RootView: View {
         !state.wizardOpen && updates.showsUpdateScreen && (!runner.isRunning || updates.isInstallingOrFailed || updates.forcePromptWhileRunning)
     }
 
+    private var whatsNewShowing: Bool { state.whatsNewOpen && !state.wizardOpen && !updateScreenOpen }
+
     var body: some View {
         ZStack {
             Theme.bg.ignoresSafeArea()
@@ -61,13 +63,14 @@ struct RootView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .allowsHitTesting(!state.wizardOpen && !updateScreenOpen)
-            .accessibilityHidden(state.wizardOpen || updateScreenOpen)
+            .allowsHitTesting(!state.wizardOpen && !updateScreenOpen && !whatsNewShowing)
+            .accessibilityHidden(state.wizardOpen || updateScreenOpen || whatsNewShowing)
+            .disabled(whatsNewShowing)
 
             UpdateToast()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 .padding(20)
-                .allowsHitTesting(!state.wizardOpen && !updateScreenOpen)
+                .allowsHitTesting(!state.wizardOpen && !updateScreenOpen && !whatsNewShowing)
 
             if state.wizardOpen {
                 SetupWizard()
@@ -75,10 +78,14 @@ struct RootView: View {
             } else if updateScreenOpen {
                 UpdateScreen()
                     .transition(.opacity)
+            } else if whatsNewShowing {
+                WhatsNewScreen()
+                    .transition(.opacity)
             }
         }
         .animation(reduceMotion ? nil : LauncherMotion.change, value: state.wizardOpen)
         .animation(reduceMotion ? nil : LauncherMotion.change, value: updateScreenOpen)
+        .animation(reduceMotion ? nil : LauncherMotion.change, value: state.whatsNewOpen)
         .alert("Silica", isPresented: Binding(get: { state.message != nil }, set: { if !$0 { state.message = nil } })) {
             Button("OK", role: .cancel) { state.message = nil }
         } message: {

@@ -156,7 +156,7 @@ module.exports = async (req, res) => {
   if (req.method === 'POST') {
     if (typeof req.body === 'string') {
       if (req.body.length > MAX_BODY_BYTES) return res.status(413).json({ ok: false });
-      try { body = JSON.parse(req.body || '{}'); } catch { return res.status(400).json({ ok: false }); }
+      try { body = JSON.parse(req.body || '{}') || {}; } catch { return res.status(400).json({ ok: false }); }
     } else if (req.body && typeof req.body === 'object') {
       body = req.body;
     }

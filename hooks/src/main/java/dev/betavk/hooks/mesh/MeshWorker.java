@@ -26,11 +26,16 @@ public final class MeshWorker extends Thread {
         public final WorldRenderer renderer;
         public final ChunkCache cache;
         public final int generation;
+        /** The section's origin when the job was queued: the renderer can be moved elsewhere while a worker is still busy with it. */
+        public final int x, y, z;
 
         public Job(WorldRenderer renderer, ChunkCache cache, int generation) {
             this.renderer = renderer;
             this.cache = cache;
             this.generation = generation;
+            this.x = renderer.posX;
+            this.y = renderer.posY;
+            this.z = renderer.posZ;
         }
     }
 
@@ -64,7 +69,7 @@ public final class MeshWorker extends Thread {
                 if (blocks[Block.leaves.blockID] instanceof net.minecraft.src.BlockLeaves bl) {
                     bl.setGraphicsLevel(Block.leaves.graphicsLevel);
                 }
-                res = AsyncMesh.buildMesh(job.renderer, job.cache, this, job.generation);
+                res = AsyncMesh.buildMesh(job, this);
             } catch (Throwable t) {
                 res = new MeshResult(job.renderer, job.generation);
                 res.failure = t;

@@ -56,8 +56,30 @@ public final class LodHooks {
     /** redirectCall of RenderGlobal.renderAllRenderLists inside EntityRenderer.renderWorld (fancy pass 1 color). */
     public static void renderAllRenderLists(RenderGlobal rg, int pass, double pt) {
         rg.renderAllRenderLists(pass, pt);
+        if (pass == 1) dev.betavk.hooks.mesh.CaveCull.replayPass1();
         if (pass == 1) {
             LodEngine.renderPass1(rg.mc, dev.betavk.hooks.McCompat.renderViewEntity(rg.mc), (float) pt);
+        }
+    }
+
+    /** redirectStaticWrite of BlockSand.fallInstantly in ChunkProviderGenerate.populate: a stand-in being decorated must not touch the live game. */
+    public static void setFallInstantly(boolean on) {
+        if (!Thread.currentThread().getName().startsWith("LOD ")) net.minecraft.src.BlockSand.fallInstantly = on;
+    }
+
+    private static final java.util.LinkedHashSet<net.minecraft.src.Chunk> edited = new java.util.LinkedHashSet<>();
+
+    /**
+     * Once a frame: copy the chunks that changed. Looking at a whole chunk for each block that changes stalled the game while new ground was
+     * being decorated, which changes thousands of blocks in a moment.
+     */
+    static void flushEdits() {
+        if (edited.isEmpty()) return;
+        var it = edited.iterator();
+        for (int n = 0; n < 32 && it.hasNext(); n++) {
+            net.minecraft.src.Chunk c = it.next();
+            it.remove();
+            LodEngine.onBlockEdited(c.worldObj, c);
         }
     }
 
@@ -66,9 +88,7 @@ public final class LodHooks {
         World w = rg.mc != null ? rg.mc.theWorld : null;
         if (w != null && dev.betavk.hooks.Opts.lodChunks > 0) {
             net.minecraft.src.Chunk c = w.getChunkFromChunkCoords(x >> 4, z >> 4);
-            if (c != null && c.isTerrainPopulated) {
-                LodEngine.onBlockEdited(w, c);
-            }
+            if (c != null && c.isTerrainPopulated) edited.add(c);
         }
     }
 }

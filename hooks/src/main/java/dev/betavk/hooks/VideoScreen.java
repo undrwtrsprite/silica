@@ -28,7 +28,7 @@ public final class VideoScreen {
         }
         return list.toArray(new EnumOptions[0]);
     }
-    private static final int FOV = 301, FPS_CAP = 302, RENDER_DIST = 303, SHOW_FPS = 304, FULLSCREEN = 305, LOD_SETTINGS = 306, BETTER_GRASS = 307;
+    private static final int FOV = 301, FPS_CAP = 302, RENDER_DIST = 303, SHOW_FPS = 304, FULLSCREEN = 305, LOD_SETTINGS = 306, BETTER_GRASS = 307, CHUNK_ANIMATION = 308;
     private static final int MIN_CHUNKS = 2, MAX_CHUNKS = 32;
     private static int appliedChunks = -1;
 
@@ -62,6 +62,10 @@ public final class VideoScreen {
 
     private static String fullscreenLabel(GuiVideoSettings gs) {
         return "Fullscreen: " + (dev.betavk.platform.Display.isFullscreen() ? "ON" : "OFF");
+    }
+
+    private static String chunkAnimationLabel() {
+        return "Chunk Animation: " + (Opts.chunkAnimation ? "ON" : "OFF");
     }
 
     private static String betterGrassLabel() {
@@ -110,6 +114,8 @@ public final class VideoScreen {
         n++;
         gs.controlList.add(new GuiButton(BETTER_GRASS, slotX(gs, n), slotY(gs, n), 150, 20, betterGrassLabel()));
         n++;
+        gs.controlList.add(new GuiButton(CHUNK_ANIMATION, slotX(gs, n), slotY(gs, n), 150, 20, chunkAnimationLabel()));
+        n++;
         gs.controlList.add(new GuiButton(200, gs.width / 2 - 100, gs.height / 6 - 6 + 24 * ((n + 1) >> 1) + 8, tr.translateKey("gui.done")));
     }
 
@@ -137,6 +143,7 @@ public final class VideoScreen {
                 Opts.betterGrass = (Opts.betterGrass + 1) % 3;
                 if (gs.mc.theWorld != null && gs.mc.renderGlobal != null) gs.mc.renderGlobal.loadRenderers();
             }
+            case CHUNK_ANIMATION -> Opts.chunkAnimation = !Opts.chunkAnimation;
             case LOD_SETTINGS -> {
                 gs.mc.displayGuiScreen(new LodOptionsScreen(gs, opts));
                 return;

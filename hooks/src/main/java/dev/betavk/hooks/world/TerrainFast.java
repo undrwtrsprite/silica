@@ -164,6 +164,7 @@ public final class TerrainFast {
         double y0 = by + rand.nextInt(3) + 2;
         double y1 = by + rand.nextInt(3) + 2;
 
+        boolean scratch = w instanceof dev.betavk.vox.GenWorld;
         Chunk cached = null;
         int cachedCx = Integer.MIN_VALUE, cachedCz = Integer.MIN_VALUE;
 
@@ -184,6 +185,7 @@ public final class TerrainFast {
             int maxY = Math.min(127, MathHelper.floor_double(cyPos + halfY));
             int maxZ = MathHelper.floor_double(czPos + halfXZ);
 
+            if (scratch && maxY < 40) continue;   // ore that far down is never seen from outside; the random draws above are all that matter
             for (int x = minX; x <= maxX; x++) {
                 double nx = (x + 0.5 - cxPos) / halfXZ;
                 double nx2 = nx * nx;
@@ -197,6 +199,10 @@ public final class TerrainFast {
                     for (int z = minZ; z <= maxZ; z++) {
                         double nz = (z + 0.5 - czPos) / halfXZ;
                         if (nxy2 + nz * nz < 1.0) {
+                            if (scratch) {   // a distant-terrain stand-in being decorated: it has no chunks to write into
+                                if (w.getBlockId(x, y, z) == stoneId) w.setBlock(x, y, z, blockId);
+                                continue;
+                            }
                             int chunkZ = z >> 4;
                             if (chunkX != cachedCx || chunkZ != cachedCz) {
                                 cached = w.getChunkFromChunkCoords(chunkX, chunkZ);

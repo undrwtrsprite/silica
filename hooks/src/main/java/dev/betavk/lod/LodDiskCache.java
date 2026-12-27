@@ -8,6 +8,7 @@ import java.nio.ByteOrder;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.Deflater;
@@ -23,14 +24,21 @@ final class LodDiskCache {
     }
 
     private static final int MAGIC = 0x42564B4C;   // "BVKL"
-    private static final int FORMAT_VERSION = 1;
+    private static final int FORMAT_VERSION = 6;   // 3: trees, lakes and the rest from the game's own decoration step
     private static final int SLOTS = 256;
     private static final int HEADER_BYTES = 16 + SLOTS * 8;   // 2064 bytes
     private static final int MAX_OPEN_REGIONS = 48;
     private static final int MAX_PENDING_WRITES = 512;
 
     private record SaveEntry(File dir, long seed, int level, int gx, int gz, int[] vox, short[] tint) {
+        String slotKey() {
+            return dir.getPath() + '|' + level + '|' + gx + '|' + gz;
+        }
     }
+
+    /** The newest queued save of each node: a queued entry that is no longer here was superseded or invalidated and is not written. */
+    private static final ConcurrentHashMap<String, SaveEntry> wanted = new ConcurrentHashMap<>();
+    private static final Object commitLock = new Object();
 
     private static final class RegionFile {
         final File file;
@@ -38,6 +46,7 @@ final class LodDiskCache {
         final int[] lengths = new int[SLOTS];
         RandomAccessFile raf;
         boolean headerValid;
+        boolean retired;   // dropped from openRegions: ask regionFor again instead of reopening this one
 
         RegionFile(File file) {
             this.file = file;
@@ -155,6 +164,11 @@ final class LodDiskCache {
             }
         }
 
+        synchronized void retire() {
+            retired = true;
+            close();
+        }
+
         synchronized void close() {
             headerValid = false;
             if (raf != null) {
@@ -209,7 +223,11 @@ final class LodDiskCache {
                 continue;
             }
             queuedCount.decrementAndGet();
-            writeNow(e, def);
+            try {
+                writeNow(e, def);
+            } catch (Throwable t) {
+                t.printStackTrace();   // one bad node must not end all saving
+            }
         }
     }
 
@@ -248,8 +266,17 @@ final class LodDiskCache {
         int compLen = def.deflate(comp);
         if (compLen <= 0 || !def.finished()) return;
 
-        RegionFile rf = regionFor(e.dir, e.level, rx, rz);
-        rf.writeSlot(slot, e.seed, comp, compLen);
+        synchronized (commitLock) {
+            if (!wanted.remove(e.slotKey(), e)) return;
+            while (true) {
+                RegionFile rf = regionFor(e.dir, e.level, rx, rz);
+                synchronized (rf) {
+                    if (rf.retired) continue;
+                    rf.writeSlot(slot, e.seed, comp, compLen);
+                    return;
+                }
+            }
+        }
     }
 
     private static byte[] ensureRawBuf(int need) {
@@ -271,7 +298,7 @@ final class LodDiskCache {
                 if (!it.hasNext()) break;
                 Map.Entry<String, RegionFile> oldest = it.next();
                 it.remove();
-                oldest.getValue().close();
+                oldest.getValue().retire();
             }
             File f = new File(new File(dir, "l" + level), "r." + rx + "." + rz + ".lod");
             rf = new RegionFile(f);
@@ -282,7 +309,7 @@ final class LodDiskCache {
 
     private static void closeAllRegions() {
         synchronized (openRegions) {
-            for (RegionFile rf : openRegions.values()) rf.close();
+            for (RegionFile rf : openRegions.values()) rf.retire();
             openRegions.clear();
         }
     }
@@ -296,8 +323,15 @@ final class LodDiskCache {
         File f = new File(new File(dir, "l" + node.level), "r." + rx + "." + rz + ".lod");
         if (!f.isFile()) return false;
 
-        RegionFile rf = regionFor(dir, node.level, rx, rz);
-        byte[] comp = rf.readSlot(slot, seed);
+        byte[] comp;
+        while (true) {
+            RegionFile rf = regionFor(dir, node.level, rx, rz);
+            synchronized (rf) {
+                if (rf.retired) continue;
+                comp = rf.readSlot(slot, seed);
+                break;
+            }
+        }
         if (comp == null) return false;
 
         int rawBytes = node.vox.length * 4 + node.colTint.length * 2;
@@ -332,7 +366,9 @@ final class LodDiskCache {
         if (queuedCount.get() >= MAX_PENDING_WRITES) return;
         startWriter();
         queuedCount.incrementAndGet();
-        writeQueue.add(new SaveEntry(dir, activeSeed, node.level, node.gx, node.gz, node.vox.clone(), node.colTint.clone()));
+        SaveEntry e = new SaveEntry(dir, activeSeed, node.level, node.gx, node.gz, node.vox.clone(), node.colTint.clone());
+        wanted.put(e.slotKey(), e);
+        writeQueue.add(e);
     }
 
     static void invalidateChunk(int cx, int cz, int maxLevel) {
@@ -344,9 +380,18 @@ final class LodDiskCache {
             int gx = cx >> shift, gz = cz >> shift;
             int rx = gx >> 4, rz = gz >> 4;
             File f = new File(new File(dir, "l" + lvl), "r." + rx + "." + rz + ".lod");
-            if (!f.isFile()) continue;
-            RegionFile rf = regionFor(dir, lvl, rx, rz);
-            rf.invalidateSlot(((gx & 15) << 4) | (gz & 15), seed);
+            synchronized (commitLock) {
+                wanted.remove(dir.getPath() + '|' + lvl + '|' + gx + '|' + gz);   // a queued save holds the old blocks
+                if (!f.isFile()) continue;
+                while (true) {
+                    RegionFile rf = regionFor(dir, lvl, rx, rz);
+                    synchronized (rf) {
+                        if (rf.retired) continue;
+                        rf.invalidateSlot(((gx & 15) << 4) | (gz & 15), seed);
+                        break;
+                    }
+                }
+            }
         }
     }
 }

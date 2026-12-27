@@ -29,6 +29,7 @@ final class AppState: ObservableObject {
     @Published var advancedTab: AdvancedTab = .benchmark
     /// The guided setup covers the window until everything is installed and the person has seen the final page.
     @Published var wizardOpen = false
+    @Published var whatsNewOpen = false
     @Published var worlds: [WorldInfo] = []
     @Published var benchRuns: [BenchRun] = []
     @Published var benchStatus: String?
@@ -71,6 +72,13 @@ final class AppState: ObservableObject {
         instances.syncLegacyJars(jars)
         let bootStageDir = hotfixes.resolvedStageDir(configured: settings.stageDir)
         wizardOpen = !(install.baseReady && GameRunner.stageConfig(bootStageDir) != nil)
+        // "--whatsnew" shows the screen on demand, for checking it.
+        if CommandLine.arguments.contains("--whatsnew")
+            || WhatsNew.shouldShow(current: UpdateManager.currentVersionText, seen: UserDefaults.standard.string(forKey: WhatsNew.seenKey), freshInstall: wizardOpen) {
+            whatsNewOpen = true
+        } else if wizardOpen {
+            UserDefaults.standard.set(WhatsNew.version, forKey: WhatsNew.seenKey)   // a first install is never told what changed
+        }
         refreshWorlds()
         benchRuns = BenchmarkStore.runs()
         if let demo = ProcessInfo.processInfo.environment["SILICA_DEMO_PLAYER"] {
@@ -340,6 +348,10 @@ final class AppState: ObservableObject {
     }
 
     /// Settings > Run setup again: starts the guided setup over the current state (it skips what is already in place).
+    func dismissWhatsNew() {
+        UserDefaults.standard.set(WhatsNew.version, forKey: WhatsNew.seenKey)
+        whatsNewOpen = false
+    }
     func reopenSetup() { install.refresh(); wizardOpen = true }
 
     // MARK: Benchmarks
@@ -365,7 +377,9 @@ final class AppState: ObservableObject {
         benchStatus = nil
         benchProgress = 0
         benchCountdown = 5
-        let launchSettings = settings
+        var configured = settings
+        configured.stageDir = activeStageDir   // measure the engine that would actually be played, hotfix included
+        let launchSettings = configured
         benchTask = Task {
             defer {
                 benchCountdown = nil

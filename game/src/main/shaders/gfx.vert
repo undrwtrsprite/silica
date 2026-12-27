@@ -22,6 +22,7 @@ layout(set = 0, binding = 0) uniform Params {
     vec4 light1;
     vec4 light1diff;
     vec4 ambient;     // glLightModel ambient
+    vec4 fade;        // x: share of a screen dither to draw (> 0), or to leave out (< 0)
 } u;
 
 layout(location = 0) out vec2 vUV;

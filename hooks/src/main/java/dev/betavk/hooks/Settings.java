@@ -74,6 +74,7 @@ public final class Settings {
                         }
                         case "lodQuality" -> Opts.lodQuality = Math.max(0, Math.min(2, Integer.parseInt(kv[1])));
                         case "showFps" -> Opts.showFps = Boolean.parseBoolean(kv[1]);
+                        case "chunkAnimation" -> Opts.chunkAnimation = Boolean.parseBoolean(kv[1]);
                         case "maxFps" -> Opts.maxFps = Math.max(0, Integer.parseInt(kv[1]));
                         case "masterVolume" -> Opts.master = Math.max(0.0F, Math.min(1.0F, Float.parseFloat(kv[1])));
                         case "ambientVolume" -> Opts.ambient = Math.max(0.0F, Math.min(1.0F, Float.parseFloat(kv[1])));
@@ -108,7 +109,7 @@ public final class Settings {
         try {
             List<String> lines = f.isFile() ? Files.readAllLines(f.toPath(), StandardCharsets.UTF_8) : new java.util.ArrayList<>();
             lines.removeIf(l -> l.startsWith("fov:") || l.startsWith("renderChunks:") || l.startsWith("lodEnabled:") || l.startsWith("lodChunks:") || l.startsWith("lodQuality:") || l.startsWith("showFps:") || l.startsWith("maxFps:") || l.startsWith("masterVolume:") || l.startsWith("ambientVolume:")
-                    || l.startsWith("continuousMusic:") || l.startsWith("toggleSneak:") || l.startsWith("soundCaptions:") || l.startsWith("betterGrass:")
+                    || l.startsWith("continuousMusic:") || l.startsWith("toggleSneak:") || l.startsWith("soundCaptions:") || l.startsWith("betterGrass:") || l.startsWith("chunkAnimation:")
                     || l.startsWith("autosaveMinutes:") || l.startsWith("worldBackups:") || l.startsWith("lastWorld:") || l.startsWith("worldSort:"));
             lines.add("fov:" + Opts.fov);
             if (Opts.renderChunks >= 2) lines.add("renderChunks:" + Opts.renderChunks);
@@ -116,6 +117,7 @@ public final class Settings {
             lines.add("lodChunks:" + Opts.lodChunks);
             lines.add("lodQuality:" + Opts.lodQuality);
             lines.add("showFps:" + Opts.showFps);
+            lines.add("chunkAnimation:" + Opts.chunkAnimation);
             lines.add("maxFps:" + Opts.maxFps);
             lines.add("masterVolume:" + Opts.master);
             lines.add("ambientVolume:" + Opts.ambient);

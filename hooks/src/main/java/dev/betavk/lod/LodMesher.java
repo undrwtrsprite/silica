@@ -173,6 +173,15 @@ public final class LodMesher {
         return LodEngine.sampleCrossLevel(node, vx, vy, vz);
     }
 
+    private static boolean emptyLayer(LodNode node, int vy) {
+        for (int x = 0; x < node.dim; x++) {
+            for (int z = 0; z < node.dim; z++) {
+                if (LodNode.id(node.get(x, vy, z)) != 0) return false;
+            }
+        }
+        return true;
+    }
+
     private static boolean isWater(int id) {
         return id == 8 || id == 9;
     }
@@ -249,13 +258,15 @@ public final class LodMesher {
         int dim = node.dim;
         float sx = node.scaleXZ, sy = node.scaleY;
         int maxMerge = 16;
+        int used = h;   // layers up to the highest block: the open sky above has no faces to look for
+        while (used > 0 && emptyLayer(node, used - 1)) used--;
 
         for (int d = 0; d < 6; d++) {
             int dx = DX[d], dy = DY[d], dz = DZ[d];
             boolean horizontalSlice = (d <= 1);
-            int slices = horizontalSlice ? h : dim;
+            int slices = horizontalSlice ? used : dim;
             int uMax = dim;
-            int vMax = horizontalSlice ? dim : h;
+            int vMax = horizontalSlice ? dim : used;
             float shade = SHADE[d];
 
             for (int sl = 0; sl < slices; sl++) {

@@ -3,6 +3,7 @@ layout(constant_id = 0) const bool SPEC_ALPHA = true;
 layout(constant_id = 1) const int SPEC_ALPHA_OP = -1;
 layout(constant_id = 2) const int SPEC_FOG = -1;
 layout(constant_id = 3) const int SPEC_TEX = -1;
+layout(constant_id = 6) const bool SPEC_FADE = false;   // its own pipelines: a discard costs the others nothing
 
 layout(location = 0) in vec2 vUV;
 layout(location = 1) in mediump vec4 vColor;
@@ -23,12 +24,17 @@ layout(set = 0, binding = 0) uniform Params {
     vec4 light1;
     vec4 light1diff;
     vec4 ambient;
+    vec4 fade;        // x: share of a screen dither to draw (> 0), or to leave out (< 0)
 } u;
 layout(set = 1, binding = 0) uniform sampler2D tex;
 
 layout(location = 0) out mediump vec4 outColor;
 
 void main() {
+    if (SPEC_FADE) {
+        highp float d = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        if (u.fade.x > 0.0 ? d >= u.fade.x : d < -u.fade.x) discard;
+    }
     mediump vec4 c = vColor;
     bool hasTex = SPEC_TEX < 0 ? (u.flags.x > 0.5) : (SPEC_TEX != 0);
     if (hasTex) {

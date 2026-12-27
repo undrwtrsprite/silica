@@ -44,7 +44,7 @@ public final class VulkanRenderer implements Renderer {
     private int dumped;
     private static final float[] ZERO4 = new float[4];
     private final float[] mvpTmp = new float[16];
-    private static final int VERTEX = 32, PARAMS_SIZE = 304;
+    private static final int VERTEX = 32, PARAMS_SIZE = 320;
     private static final long UBO_RING = 8L << 20, VERTEX_RING = 24L << 20, STAGING_RING = 16L << 20, INDIRECT_RING = 1L << 20, LIST_ARENA = 256L << 20;
     private static final int MAX_QUADS = 1 << 18;
 
@@ -69,6 +69,8 @@ public final class VulkanRenderer implements Renderer {
     }
     private final long[] uboOff = new long[VkCore.FRAMES], vertexOff = new long[VkCore.FRAMES], stagingOff = new long[VkCore.FRAMES], indirectOff = new long[VkCore.FRAMES];
     private Buf quadIndexBuf;
+    private static final int MAX_FAN_VERTS = 4096;
+    private Buf fanIndexBuf;   // Metal has no triangle fans, so they are drawn as an indexed triangle list
     // Chunk meshes live in sub-allocated vertex buffers. One 256 MB buffer was not enough for far render distance (draws were dropped,
     // which looks like holes in the terrain), so further buffers are added on demand up to MAX_LIST_ARENAS.
     private static final int MAX_LIST_ARENAS = 8;
@@ -206,6 +208,9 @@ public final class VulkanRenderer implements Renderer {
             int v = q * 4;
             qi.put(v).put(v + 1).put(v + 2).put(v).put(v + 2).put(v + 3);
         }
+        fanIndexBuf = core.createBuffer((long) (MAX_FAN_VERTS - 2) * 3 * 4, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+        IntBuffer fi = MemoryUtil.memIntBuffer(fanIndexBuf.ptr, (MAX_FAN_VERTS - 2) * 3);
+        for (int v = 1; v < MAX_FAN_VERTS - 1; v++) fi.put(0).put(v).put(v + 1);
         createQueryPools();
         for (int i = 0; i < 3; i++) for (int j = 0; j < 32; j++) ident(stacks[i][j]);
         whiteTex = new Tex();
@@ -424,6 +429,13 @@ public final class VulkanRenderer implements Renderer {
 
     // ============================== simple state ==============================================
 
+    private float fade;
+
+    /** Draw only part of the pixels, from a fine screen dither: f &gt; 0 that share of them, -f the others, 0 everything. */
+    public void setFade(float f) {
+        if (fade != f) { fade = f; paramsDirty = true; }
+    }
+
     public void setTiledAtlas(boolean on) {
         if (tiledAtlas != on) { tiledAtlas = on; paramsDirty = true; }
     }
@@ -576,7 +588,8 @@ public final class VulkanRenderer implements Renderer {
     @Override public void glLineWidth(float w) { }   // wide lines are not portable on MoltenVK
     @Override public void glPixelStorei(int a, int b) { }
     @Override public void glViewport(int x, int y, int w, int h) { vx = x; vy = y; vw = w; vh = h; viewportDirty = true; }
-    @Override public void glClearColor(float r, float g, float b, float a) { clearColor[0] = r; clearColor[1] = g; clearColor[2] = b; clearColor[3] = a; }
+    private static final boolean SEAM_CHECK = Boolean.getBoolean("betavk.test.seams");   // tests: a magenta background shows through any crack
+    @Override public void glClearColor(float r, float g, float b, float a) { if (SEAM_CHECK) { r = 1f; g = 0f; b = 1f; } clearColor[0] = r; clearColor[1] = g; clearColor[2] = b; clearColor[3] = a; }
     @Override public void glClearDepth(double d) { clearDepth = (float) d; }
     @Override public int glGetError() { return 0; }
     @Override public String glGetString(int name) {
@@ -768,13 +781,38 @@ public final class VulkanRenderer implements Renderer {
         }
     }
 
+    /**
+     * Chunk quads are cut from the terrain sheet, and the game's fluid faces run exactly to the edge of their square: a pixel landing on that edge
+     * can be rounded into the next square and draw a row of it (purple filler, white or black) across the view. Pull each corner in a fraction of a texel.
+     */
+    private void insetTileUVs(int arenaIdx, long boff, int vertCount) {
+        long base = listBufs.get(arenaIdx).ptr + boff;
+        final float in = 1f / (256f * 32f);   // 1/32 texel of the 256px sheet
+        for (int q = 0; q + 4 <= vertCount; q += 4) {
+            long first = base + (long) q * VERTEX + 12;
+            float cu = 0f, cv = 0f;
+            for (int i = 0; i < 4; i++) {
+                cu += MemoryUtil.memGetFloat(first + (long) i * VERTEX) * 0.25f;
+                cv += MemoryUtil.memGetFloat(first + (long) i * VERTEX + 4) * 0.25f;
+            }
+            for (int i = 0; i < 4; i++) {
+                long p = first + (long) i * VERTEX;
+                float u = MemoryUtil.memGetFloat(p), w = MemoryUtil.memGetFloat(p + 4);
+                MemoryUtil.memPutFloat(p, u < cu ? u + in : u > cu ? u - in : u);
+                MemoryUtil.memPutFloat(p + 4, w < cv ? w + in : w > cv ? w - in : w);
+            }
+        }
+    }
+
     @Override public void glEndList() {
         if (recording.pureEligible && recording.recDepth == 0 && recording.recDrawn && recording.arenaIdx >= 0) {
             float sx = recording.recSx, sy = recording.recSy, sz = recording.recSz;
             float tx = recording.recTx, ty = recording.recTy, tz = recording.recTz;
             if (sx != 1f || sy != 1f || sz != 1f || tx != 0f || ty != 0f || tz != 0f) {
                 bakeVerts(recording.arenaIdx, recording.recBoff, recording.recVertCount, sx, sy, sz, tx, ty, tz);
+                insetTileUVs(recording.arenaIdx, recording.recBoff, recording.recVertCount);
                 if (recording.recHasCutout) {
+                    insetTileUVs(recording.cutArenaIdx, recording.cutBoff, recording.cutVertCount);
                     bakeVerts(recording.cutArenaIdx, recording.cutBoff, recording.cutVertCount, sx, sy, sz, tx, ty, tz);
                 }
             }
@@ -800,6 +838,15 @@ public final class VulkanRenderer implements Renderer {
             }
         }
     }
+    /** Test helper: display lists alive and the mesh memory they hold. */
+    public String memoryStats() {
+        int live = 0;
+        for (DisplayList l : listArr) if (l != null) live++;
+        long bytes = 0;
+        for (Arena a : listArenas) bytes += a.used;
+        return "gpu lists " + live + " (" + (bytes >> 20) + " MB in " + listArenas.size() + " arenas)";
+    }
+
     private void addListArena() {
         listBufs.add(core.createBuffer(LIST_ARENA, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT));
         listArenas.add(new Arena(LIST_ARENA, VERTEX));
@@ -1185,12 +1232,12 @@ public final class VulkanRenderer implements Renderer {
 
     private void drawBuffer(long vbuf, long byteOffset, int mode, int count, int arrayFlags) {
         int topo;
-        boolean quads = false;
+        boolean quads = false, fan = false;
         switch (mode) {
             case GL_QUADS -> { topo = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST; quads = true; }
             case 4 -> topo = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
             case 5 -> topo = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
-            case 6, 9 -> topo = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN;
+            case 6, 9 -> { topo = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST; fan = true; }   // GL_TRIANGLE_FAN, GL_POLYGON
             case 1 -> topo = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
             case 3 -> topo = VK_PRIMITIVE_TOPOLOGY_LINE_STRIP;
             default -> { return; }
@@ -1206,6 +1253,11 @@ public final class VulkanRenderer implements Renderer {
                 vkCmdDrawIndexed(cb, n / 4 * 6, 1, 0, firstVertex + done, 0);
                 done += n;
             }
+        } else if (fan) {
+            if (count < 3) return;
+            vkCmdBindIndexBuffer(cb, fanIndexBuf.buffer, 0, VK_INDEX_TYPE_UINT32);
+            indexBound = false;   // the next quad draw binds its own again
+            vkCmdDrawIndexed(cb, (Math.min(count, MAX_FAN_VERTS) - 2) * 3, 1, 0, firstVertex, 0);
         } else {
             vkCmdDraw(cb, count, 1, firstVertex, 0);
         }
@@ -1275,6 +1327,7 @@ public final class VulkanRenderer implements Renderer {
         MemoryUtil.memPutFloat(ptr + 256, ld1[0]); MemoryUtil.memPutFloat(ptr + 260, ld1[1]); MemoryUtil.memPutFloat(ptr + 264, ld1[2]); MemoryUtil.memPutFloat(ptr + 268, ld1[3]);
         MemoryUtil.memPutFloat(ptr + 272, df1[0]); MemoryUtil.memPutFloat(ptr + 276, df1[1]); MemoryUtil.memPutFloat(ptr + 280, df1[2]); MemoryUtil.memPutFloat(ptr + 284, df1[3]);
         MemoryUtil.memPutFloat(ptr + 288, ambient[0]); MemoryUtil.memPutFloat(ptr + 292, ambient[1]); MemoryUtil.memPutFloat(ptr + 296, ambient[2]); MemoryUtil.memPutFloat(ptr + 300, tiledAtlas ? 1f : 0f);
+        MemoryUtil.memPutFloat(ptr + 304, fade);
         paramsDirty = false;
         lastParamFlags = arrayFlags;
         lastParamOff = off;
@@ -1294,10 +1347,10 @@ public final class VulkanRenderer implements Renderer {
                 | ((long) (depthOp & 7) << 30) | (depthWrite ? 1L << 33 : 0) | (cull ? 1L << 34 : 0) | ((cullMode == 0x404 ? 1L : 0) << 35)
                 | ((long) colorMask << 36) | (polyOffset ? 1L << 40 : 0) | (useAlpha ? 1L << 41 : 0)
                 | ((long) (sAlphaOp + 1) << 42) | ((long) (sFog + 1) << 46) | ((long) (sTex + 1) << 49)
-                | ((long) (sLight + 1) << 51) | ((long) (sRadial + 1) << 53);
+                | ((long) (sLight + 1) << 51) | ((long) (sRadial + 1) << 53) | (fade != 0f ? 1L << 56 : 0);
         if (key == lastPipeKey) return lastPipe;
         Long cached = pipelines.get(key);
-        long p = cached != null ? cached : createPipeline(topo, useAlpha, sAlphaOp, sFog, sTex, sLight, sRadial);
+        long p = cached != null ? cached : createPipeline(topo, useAlpha, sAlphaOp, sFog, sTex, sLight, sRadial, fade != 0f);
         if (cached == null) pipelines.put(key, p);
         lastPipeKey = key;
         lastPipe = p;
@@ -1320,18 +1373,19 @@ public final class VulkanRenderer implements Renderer {
         };
     }
 
-    private long createPipeline(int topo, boolean useAlpha, int sAlphaOp, int sFog, int sTex, int sLight, int sRadial) {
+    private long createPipeline(int topo, boolean useAlpha, int sAlphaOp, int sFog, int sTex, int sLight, int sRadial, boolean fading) {
         try (MemoryStack st = stackPush()) {
-            VkSpecializationMapEntry.Buffer specMap = VkSpecializationMapEntry.calloc(6, st);
+            VkSpecializationMapEntry.Buffer specMap = VkSpecializationMapEntry.calloc(7, st);
             specMap.get(0).constantID(0).offset(0).size(4);
             specMap.get(1).constantID(1).offset(4).size(4);
             specMap.get(2).constantID(2).offset(8).size(4);
             specMap.get(3).constantID(3).offset(12).size(4);
             specMap.get(4).constantID(4).offset(16).size(4);
             specMap.get(5).constantID(5).offset(20).size(4);
-            ByteBuffer sdata = st.malloc(24);
+            specMap.get(6).constantID(6).offset(24).size(4);
+            ByteBuffer sdata = st.malloc(28);
             IntBuffer si = sdata.asIntBuffer();
-            si.put(0, useAlpha ? 1 : 0).put(1, sAlphaOp).put(2, sFog).put(3, sTex).put(4, sLight).put(5, sRadial);
+            si.put(0, useAlpha ? 1 : 0).put(1, sAlphaOp).put(2, sFog).put(3, sTex).put(4, sLight).put(5, sRadial).put(6, fading ? 1 : 0);
             VkSpecializationInfo spec = VkSpecializationInfo.calloc(st).pMapEntries(specMap).pData(sdata);
             VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(2, st);
             stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vertModule).pName(st.UTF8("main")).pSpecializationInfo(spec);

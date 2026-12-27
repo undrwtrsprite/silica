@@ -12,17 +12,24 @@ struct LaunchConfig: Decodable {
 final class LineBuffer: @unchecked Sendable {
     private let lock = NSLock()
     private var pending: [String] = []
-    private var partial = ""
+    private var partial = Data()   // bytes of the unfinished line: a read can end inside a multi-byte character
 
     func append(_ data: Data) {
-        let text = partial + String(decoding: data, as: UTF8.self)
-        var parts = text.components(separatedBy: "\n")
-        partial = parts.removeLast()
-        lock.lock(); pending.append(contentsOf: parts); lock.unlock()
+        lock.lock(); defer { lock.unlock() }
+        partial.append(data)
+        while let end = partial.firstIndex(of: 10) {
+            pending.append(String(decoding: partial[partial.startIndex..<end], as: UTF8.self))
+            partial.removeSubrange(partial.startIndex...end)
+        }
     }
 
-    func drain() -> [String] {
+    /// `final` also hands out a last line that never got its newline (the usual shape of a crash message).
+    func drain(final: Bool = false) -> [String] {
         lock.lock(); defer { lock.unlock() }
+        if final && !partial.isEmpty {
+            pending.append(String(decoding: partial, as: UTF8.self))
+            partial.removeAll()
+        }
         let p = pending
         pending.removeAll(keepingCapacity: true)
         return p
@@ -105,6 +112,7 @@ final class GameRunner: ObservableObject {
         p.terminationHandler = { [weak self] proc in
             Task { @MainActor in self?.finished(proc.terminationStatus, completion) }
         }
+        _ = buffer.drain(final: true)   // nothing from the previous run carries over
         lines.removeAll()
         hints.removeAll()
         lastExit = nil
@@ -118,8 +126,8 @@ final class GameRunner: ObservableObject {
 
     func stop() { process?.terminate() }
 
-    private func flush() {
-        let new = buffer.drain()
+    private func flush(final: Bool = false) {
+        let new = buffer.drain(final: final)
         guard !new.isEmpty else { return }
         lines.append(contentsOf: new)
         if lines.count > maxLines { lines.removeFirst(lines.count - maxLines) }
@@ -128,7 +136,7 @@ final class GameRunner: ObservableObject {
     private func finished(_ status: Int32, _ completion: (@MainActor (Int32) -> Void)?) {
         timer?.invalidate()
         timer = nil
-        flush()
+        flush(final: true)
         isRunning = false
         lastExit = status
         process = nil

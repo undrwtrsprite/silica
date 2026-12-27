@@ -22,7 +22,7 @@ public final class CapturingTessellator extends Tessellator {
         isDrawing = false;
         if (vertexCount > 0) {
             captured.add(new Draw(drawMode == 7 && convertQuadsToTriangles ? 4 : drawMode, (hasTexture ? 1 : 0) | (hasColor ? 2 : 0) | (hasNormals ? 4 : 0), vertexCount,
-                    java.util.Arrays.copyOf(rawBuffer, rawBufferIndex)));
+                    rawBuffer, rawBufferIndex));
         }
         reset();
     }

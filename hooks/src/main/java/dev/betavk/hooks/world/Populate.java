@@ -36,9 +36,20 @@ public final class Populate {
         State st = state(cp);
         if (!DEFER || st.populating) {
             cp.populate(p, x, z);
+            decorated(cp, x, z);
         } else {
             st.queue.add(((long) x << 32) | ((long) z & 0xFFFFFFFFL));
             active = cp;
+        }
+    }
+
+    /** Decorating (x, z) puts trees, snow and ore into these four chunks: refresh the distant-terrain copy of each. */
+    private static void decorated(ChunkProvider cp, int x, int z) {
+        for (int i = 0; i < 4; i++) {
+            int cx = x + (i & 1), cz = z + (i >> 1);
+            if (!cp.chunkExists(cx, cz)) continue;
+            Chunk c = cp.provideChunk(cx, cz);
+            if (c != null) dev.betavk.lod.LodEngine.onBlockEdited(c.worldObj, c);   // near levels only: far tiles cannot show a new tree
         }
     }
 
@@ -61,6 +72,7 @@ public final class Populate {
                 st.populating = true;
                 try {
                     cp.populate(cp, x, z);
+                decorated(cp, x, z);
                 } finally {
                     st.populating = false;
                 }

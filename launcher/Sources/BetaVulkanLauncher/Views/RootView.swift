@@ -14,6 +14,10 @@ struct RootView: View {
 
     private var whatsNewShowing: Bool { state.whatsNewOpen && !state.wizardOpen && !updateScreenOpen }
 
+    private var modsIntroShowing: Bool { state.settings.modsChosen != true && !state.wizardOpen && !updateScreenOpen && !state.whatsNewOpen }
+
+    private var covered: Bool { state.wizardOpen || updateScreenOpen || whatsNewShowing || modsIntroShowing }
+
     var body: some View {
         ZStack {
             Theme.bg.ignoresSafeArea()
@@ -48,6 +52,8 @@ struct RootView: View {
                             switch state.tab {
                             case .play: PlayView(pointer: pointer, viewportHeight: viewport.size.height)
                             case .instances: InstancesView()
+                            case .mods: ModsView()
+                            case .textures: TexturesView()
                             case .worlds: WorldsView()
                             case .settings: SettingsView()
                             case .advanced: AdvancedView()
@@ -63,14 +69,14 @@ struct RootView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .allowsHitTesting(!state.wizardOpen && !updateScreenOpen && !whatsNewShowing)
-            .accessibilityHidden(state.wizardOpen || updateScreenOpen || whatsNewShowing)
-            .disabled(whatsNewShowing)
+            .allowsHitTesting(!covered)
+            .accessibilityHidden(covered)
+            .disabled(whatsNewShowing || modsIntroShowing)
 
             UpdateToast()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 .padding(20)
-                .allowsHitTesting(!state.wizardOpen && !updateScreenOpen && !whatsNewShowing)
+                .allowsHitTesting(!covered)
 
             if state.wizardOpen {
                 SetupWizard()
@@ -80,6 +86,9 @@ struct RootView: View {
                     .transition(.opacity)
             } else if whatsNewShowing {
                 WhatsNewScreen()
+                    .transition(.opacity)
+            } else if modsIntroShowing {
+                ModsIntro()
                     .transition(.opacity)
             }
         }

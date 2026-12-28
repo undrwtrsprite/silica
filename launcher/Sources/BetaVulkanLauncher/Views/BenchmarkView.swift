@@ -49,12 +49,14 @@ struct BenchmarkView: View {
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            runCard
+        AdvancedColumns {
+            runControls
+        } panel: {
             if baseline != nil {
                 resultsCard
             } else {
                 ContentUnavailable(title: "No benchmark results", detail: "Run a benchmark to see its results here.", symbol: "speedometer")
+                    .frame(maxWidth: .infinity, minHeight: 460, maxHeight: .infinity)
                     .surface()
             }
         }
@@ -67,37 +69,28 @@ struct BenchmarkView: View {
         }
     }
 
-    private var runCard: some View {
-        Card(title: "Run a benchmark", subtitle: "Fixed world and camera path · Three render distances · Fullscreen") {
-            HStack(spacing: 10) {
-                Button {
-                    state.startBenchmark([state.activeSettings.backend])
-                } label: {
-                    Label("Run " + (state.activeSettings.backend == .vulkan ? "Vulkan" : "OpenGL"), systemImage: "speedometer")
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(!state.canPlay || state.benchBusy)
-
-                Button {
-                    state.startBenchmark([.gl, .vulkan])
-                } label: {
-                    Label("Compare OpenGL and Vulkan", systemImage: "arrow.left.arrow.right")
-                }
-                .buttonStyle(SecondaryButtonStyle())
-                .disabled(!state.canPlay || state.benchBusy)
-
-                Spacer(minLength: 0)
-                if state.benchBusy {
-                    Button { state.stopBenchmark() } label: {
-                        Label(state.benchCountdown == nil ? "Stop" : "Cancel", systemImage: "stop.fill")
-                    }
-                    .buttonStyle(SecondaryButtonStyle(tint: Theme.bad))
-                    .keyboardShortcut(.cancelAction)
-                }
+    @ViewBuilder private var runControls: some View {
+        Text("Run a benchmark").font(.system(size: 15, weight: .semibold))
+        Text("Fixed world and camera path, three render distances, fullscreen.")
+            .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        if state.benchBusy {
+            FillTile(symbol: "stop.fill", title: state.benchCountdown == nil ? "Stop" : "Cancel", detail: "Ends this benchmark run.", tint: Theme.bad) {
+                state.stopBenchmark()
             }
-
+            .keyboardShortcut(.cancelAction)
+        } else {
+            FillTile(symbol: "speedometer", title: "Run " + (state.activeSettings.backend == .vulkan ? "Vulkan" : "OpenGL"),
+                     detail: "Measures the renderer you play with.", prominent: true) {
+                state.startBenchmark([state.activeSettings.backend])
+            }
+            .disabled(!state.canPlay)
+            FillTile(symbol: "arrow.left.arrow.right", title: "Compare both", detail: "OpenGL, then Vulkan, side by side.") {
+                state.startBenchmark([.gl, .vulkan])
+            }
+            .disabled(!state.canPlay)
+        }
             if state.player == nil && !state.benchBusy {
-                Button("Sign in on the Play page to run a benchmark") { state.tab = .play }
+                Button { state.tab = .play } label: { Text("Sign in to run one").frame(maxWidth: .infinity) }
                     .buttonStyle(SecondaryButtonStyle(tint: Theme.accent))
             }
 
@@ -129,9 +122,8 @@ struct BenchmarkView: View {
                 .surface(radius: 12, fill: Theme.cardHigh)
             }
 
-            if let status = state.benchStatus, !status.isEmpty {
-                Text(status).font(.caption).foregroundStyle(.secondary)
-            }
+        if let status = state.benchStatus, !status.isEmpty {
+            Text(status).font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -142,7 +134,8 @@ struct BenchmarkView: View {
         let after = comparison?.results.first { $0.distance == distance } ?? (shared.isEmpty ? comparison?.results.first : nil)
         let differentDistances = before != nil && after != nil && before?.distance != after?.distance
 
-        return Card(title: "Results") {
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("Results").font(.system(size: 15, weight: .semibold))
             if !openGLRuns.isEmpty && !vulkanRuns.isEmpty {
                 Segmented(options: [false, true], selection: Binding(get: { comparing }, set: {
                     comparisonMode = $0
@@ -159,6 +152,7 @@ struct BenchmarkView: View {
                     runSelector("Vulkan run", run: comparison, tint: Theme.accent, selection: $comparisonName, runs: vulkanRuns)
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
 
             if differentDistances && distances.count == 2 {
                 Text("These runs used different render distances. Percentage changes require matching distances.")
@@ -207,6 +201,9 @@ struct BenchmarkView: View {
             .padding(.horizontal, 12)
             .surface(radius: 12, fill: Theme.cardHigh)
         }
+        .padding(18)
+        .frame(maxWidth: .infinity, minHeight: 460, maxHeight: .infinity, alignment: .topLeading)
+        .surface()
     }
 
     private func runSelector(_ title: String, run: BenchRun?, tint: Color, selection: Binding<String>, runs: [BenchRun]) -> some View {
@@ -253,7 +250,7 @@ struct BenchmarkView: View {
             }
         }
         .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 100, maxHeight: .infinity, alignment: .topLeading)
         .surface(radius: 12, fill: Theme.cardHigh)
     }
 

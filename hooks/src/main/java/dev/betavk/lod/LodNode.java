@@ -25,6 +25,9 @@ public final class LodNode {
     // Lifecycle & GPU display lists (game-thread owned)
     volatile boolean dataReady;
     volatile boolean dataDirty;
+    /** Counts block edits, so a refill that an edit overtook is done again. */
+    long neighborsAskedAt;   // game thread: when the meshing pass last looked for missing neighbours
+    volatile int edits;
     volatile boolean queuedData;
     volatile boolean queuedMesh;
     volatile int version;
@@ -36,6 +39,7 @@ public final class LodNode {
     boolean bakedFancy;
     int bakedBetterGrass = -1;
     int bakedNeighborMask = -1;
+    int selection;
 
     public LodNode(int level, int gx, int gz) {
         this.level = level;

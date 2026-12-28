@@ -12,12 +12,14 @@ public final class Hud {
     private Hud() {
     }
 
-    private static int heldKey = -1, heldTimer;
+    private static int heldKey = -1, heldTimer, ticks;
     private static String heldName = "";
 
     /** atStart of GuiIngame.updateTick: notices a change of the held item and starts the name timer. */
     public static void tick(GuiIngame gi) {
         var mc = gi.mc;
+        if (++ticks % 20 == 0) Discord.update(mc);
+        ModLoader.tick(mc);
         ItemStack held = mc.thePlayer == null ? null : mc.thePlayer.inventory.getCurrentItem();
         int key = held == null ? -1 : mc.thePlayer.inventory.currentItem * 100000 + held.itemID * 16
                 + (McCompat.itemHasSubtypes(held) ? McCompat.itemDamage(held) & 15 : 0);
@@ -47,6 +49,8 @@ public final class Hud {
         FontRenderer font = mc.fontRenderer;
         ScaledResolution sr = McCompat.scaledResolution(mc);
         int w = sr.getScaledWidth(), h = sr.getScaledHeight();
+        if (Mods.on("minimap") && !screenOpen && !McCompat.hideGui(mc.gameSettings)) WaypointMarkers.draw(gi, font, partial, w, h);
+        if (!McCompat.hideGui(mc.gameSettings)) ModLoader.draw(gi, font, w, h);
         SoundCaptions.draw(gi, w, h);
         if (heldTimer > 0 && !McCompat.hideGui(mc.gameSettings)) {
             float hp = heldTimer - partial;
@@ -64,11 +68,12 @@ public final class Hud {
             }
         }
         boolean debug = McCompat.showDebugInfo(mc.gameSettings);
+        int mapHeight = Mods.on("minimap") && !debug && !screenOpen && !McCompat.hideGui(mc.gameSettings) ? Minimap.draw(mc, font, w) : 0;
         if (debug && mc.thePlayer != null && mc.theWorld != null) debugLines(mc, font);
         if (Opts.showFps && !debug) {
             int fps = currentFps(mc);
             String text = fps + " FPS";
-            font.drawStringWithShadow(text, w - font.getStringWidth(text) - 3, 3, fps >= 60 ? 0xFFFFFF : fps >= 30 ? 0xFFFF55 : 0xFF5555);
+            font.drawStringWithShadow(text, w - font.getStringWidth(text) - 3, 3 + mapHeight, fps >= 60 ? 0xFFFFFF : fps >= 30 ? 0xFFFF55 : 0xFF5555);
         }
     }
 

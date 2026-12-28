@@ -67,6 +67,12 @@ public final class LodHooks {
         if (!Thread.currentThread().getName().startsWith("LOD ")) net.minecraft.src.BlockSand.fallInstantly = on;
     }
 
+    /** redirectCall in WorldGenLiquids.generate: a new spring is made to flow at once, through the one shared BlockFlowing, whose working
+     *  arrays the game is using for its own water and lava. Distant decoration leaves the spring still. */
+    public static void springTick(net.minecraft.src.Block b, net.minecraft.src.World w, int x, int y, int z, java.util.Random r) {
+        if (!Thread.currentThread().getName().startsWith("LOD ")) b.updateTick(w, x, y, z, r);
+    }
+
     private static final java.util.LinkedHashSet<net.minecraft.src.Chunk> edited = new java.util.LinkedHashSet<>();
 
     /**

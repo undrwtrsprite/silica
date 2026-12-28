@@ -52,6 +52,13 @@ protocol AccountStore {
     func save(_ accounts: StoredAccounts)
 }
 
+/// For test runs: nothing is read from or written to the Keychain.
+final class MemoryAccountStore: AccountStore {
+    private var stored = StoredAccounts()
+    func load() -> StoredAccounts { stored }
+    func save(_ accounts: StoredAccounts) { stored = accounts }
+}
+
 /// The macOS Keychain, readable only on this Mac and only while it is unlocked.
 struct KeychainAccountStore: AccountStore {
     private static let service = "dev.betavk.launcher.microsoft"

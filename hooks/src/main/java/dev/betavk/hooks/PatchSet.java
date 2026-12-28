@@ -53,6 +53,37 @@ public final class PatchSet implements dev.betavk.agent.PatchSet {
                 .replaceFloat("?updateCameraAndRender", "(F)V", 8.0F, 1, zoom, "turnScale")
                 .atStart("?func_4135_b", "(FI)V", zoom, "hand");
 
+        // texture packs: sharper than 16 pixels, and resource packs made for today's game. The same parts have other names before Beta 1.7,
+        // and Alpha 1.0 and 1.1 have no pack list, so every step is optional and the hooks look things up by type.
+        String hd = "dev/betavk/hooks/HdTextures";
+        r.on(SRC + "RenderEngine")
+                .afterFieldSet("?<init>", "(L" + SRC + "TexturePackList;L" + SRC + "GameSettings;)V", SRC + "RenderEngine", "imageData", hd, "bigBuffer")
+                .afterFieldSet("?<init>", "(L" + SRC + "GameSettings;)V", SRC + "RenderEngine", "imageData", hd, "bigBuffer")
+                .atStart("?setupTexture", "(Ljava/awt/image/BufferedImage;I)V", hd, "sized")
+                .replaceBody("?updateDynamicTextures", "()V", hd, "tick")
+                .replaceBody("?func_1067_a", "()V", hd, "tick");
+        if (PatchRegistry.hasClass(SRC + "TexturePackCustom")) {
+            r.on(SRC + "TexturePackCustom")
+                    .replaceBody("?getResourceAsStream", "(Ljava/lang/String;)Ljava/io/InputStream;", "dev/betavk/hooks/ModernPack", "resource")
+                    .replaceBody("?func_6481_a", "(Ljava/lang/String;)Ljava/io/InputStream;", "dev/betavk/hooks/ModernPack", "resource");
+        }
+        if (!PatchRegistry.hasClass(SRC + "TexturePackList")) {   // Alpha 1.0 and 1.1: read pictures through our own pack list
+            String alpha = "dev/betavk/hooks/AlphaPacks", stream = "(Ljava/lang/String;)Ljava/io/InputStream;";
+            r.on(SRC + "RenderEngine")
+                    .redirectCall("getTexture", "(Ljava/lang/String;)I", "java/lang/Class", "getResourceAsStream", stream, false, alpha, "resource")
+                    .redirectCall("refreshTextures", "()V", "java/lang/Class", "getResourceAsStream", stream, false, alpha, "resource");
+        }
+        if (Mods.on("connectedtextures")) {
+            String ctm = "dev/betavk/hooks/ConnectedTextures", at = "(L" + SRC + "IBlockAccess;IIII)I";
+            r.on(SRC + "BlockGlass").ensureMethod("getBlockTexture", at, ctm, "glass");
+            r.on(SRC + "BlockBookshelf").ensureMethod("getBlockTexture", at, ctm, "bookshelf");
+            r.on(SRC + "RenderEngine").atEnd("?refreshTextures", "()V", ctm, "reloaded");
+        }
+        String held = "dev/betavk/hooks/HeldItems";
+        r.on(SRC + "ItemRenderer")
+                .atStartCancelable("?renderItem", "(L" + SRC + "EntityLiving;L" + SRC + "ItemStack;)V", held, "draw")
+                .atStartCancelable("?renderItem", "(L" + SRC + "ItemStack;)V", held, "drawOld");
+
         // HUD
         r.on(SRC + "GuiIngame")
                 .atStart("updateTick", "()V", "dev/betavk/hooks/Hud", "tick")
@@ -139,10 +170,20 @@ public final class PatchSet implements dev.betavk.agent.PatchSet {
                     .atStart("saveExtraData", "()V", rw, "endOfSave")
                     .atStart("func_814_a", "()V", rw, "endOfSave");
         }
+        if (!PatchRegistry.hasClass(SRC + "McRegionChunkLoader")) {   // Alpha 1.0 to Beta 1.2: a file per chunk
+            String cf = "dev/betavk/hooks/world/ChunkFileWriter";
+            r.on(SRC + "ChunkLoader")
+                    .atStart("loadChunk", "(L" + SRC + "World;II)L" + SRC + "Chunk;", cf, "beforeLoad")
+                    .replaceBody("saveChunk", "(L" + SRC + "World;L" + SRC + "Chunk;)V", cf, "save")
+                    .atStart("saveExtraData", "()V", cf, "endOfSave");
+        }
         r.on(SRC + "ChunkProviderGenerate")
                 .atEnd("?<init>", "(L" + SRC + "World;J)V", gp, "registerMain")
                 .atStartReturnIfNotNull("provideChunk", "(II)L" + SRC + "Chunk;", gp, "take")
                 .redirectStaticWrite("?populate", "(L" + SRC + "IChunkProvider;II)V", SRC + "BlockSand", "fallInstantly", lodHooks, "setFallInstantly");
+        String liquidArgs = "(L" + SRC + "World;IIILjava/util/Random;)V";
+        r.on(SRC + "WorldGenLiquids")   // Alpha 1.0 and 1.1 springs do not tick, hence optional
+                .redirectCall("?generate", "(L" + SRC + "World;Ljava/util/Random;III)Z", SRC + "Block", "updateTick", liquidArgs, false, lodHooks, "springTick");
         r.on(SRC + "World").replaceBody("updatingLighting", "()Z", wh, "updatingLighting");
         r.on(mcc)
                 .atStart("runTick", "()V", wh, "tick")

@@ -13,6 +13,7 @@ import net.minecraft.src.StringTranslate;
  * (Auto, 1x to 4x) and the sensitivity (a percentage on a wide exponential scale; the default setting is still 100%).
  */
 public final class OptionsScreens {
+    private static final int TEXTURE_PACK = 330;
     private OptionsScreens() {
     }
 
@@ -49,9 +50,10 @@ public final class OptionsScreens {
             go.controlList.add(new GuiButton(LEGACY_DIFFICULTY, x(go, 1), y(go, 0), 150, 20, legacyDifficultyLabel(o)));
         }
         go.controlList.add(new GuiButton(101, x(go, 0), y(go, 1), 150, 20, McCompat.tr("options.video", "Video Settings...")));
-        go.controlList.add(new GuiButton(AUDIO, x(go, 1), y(go, 1), 150, 20, "Music & Sounds..."));
+        go.controlList.add(new GuiButton(AUDIO, x(go, 1), y(go, 1), 150, 20, "Music and Sounds..."));
         go.controlList.add(new GuiButton(100, x(go, 0), y(go, 2), 150, 20, McCompat.tr("options.controls", "Controls...")));
         go.controlList.add(new GuiButton(WORLD, x(go, 1), y(go, 2), 150, 20, "World..."));
+        if (AlphaPacks.needed()) go.controlList.add(new GuiButton(TEXTURE_PACK, go.width / 2 - 155, y(go, 3), 310, 20, "Texture Pack: " + AlphaPacks.name()));
         go.controlList.add(new GuiButton(200, go.width / 2 - 100, y(go, 4), McCompat.tr("gui.done", "Done")));
     }
 
@@ -67,6 +69,10 @@ public final class OptionsScreens {
                 o.difficulty = (o.difficulty + 1) & 3;
                 b.displayString = legacyDifficultyLabel(o);
                 o.saveOptions();
+            }
+            case TEXTURE_PACK -> {
+                AlphaPacks.next(go.mc.renderEngine);
+                b.displayString = "Texture Pack: " + AlphaPacks.name();
             }
             case 101 -> {
                 go.mc.gameSettings.saveOptions();

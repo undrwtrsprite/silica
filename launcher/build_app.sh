@@ -10,6 +10,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Icon/Silica.icns "$APP/Contents/Resources/Silica.icns"   # made by Icon/make_icon.swift
 cp Icon/SilicaMark.png "$APP/Contents/Resources/SilicaMark.png"   # transparent in-window brand mark
 cp .build/out/Products/Release/BetaVulkanLauncher "$APP/Contents/MacOS/Silica"
+strip -S -x "$APP/Contents/MacOS/Silica"   # debug symbols name folders on the building Mac; signing comes after
+cp -R Mods "$APP/Contents/Resources/Mods"   # a picture for each mod
 # The game build (our jars, the patch agent, the jar preparation tool: no Mojang code) travels inside the app, so setup needs nothing else from this repository.
 if [ -z "${SKIP_STAGE:-}" ]; then
   ( cd .. && source scripts/env.sh >/dev/null && gradle -q :hooks:stageGame ) >/dev/null 2>&1 || echo "warning: gradle :hooks:stageGame failed; the app will ask for a game build folder" >&2
@@ -34,12 +36,15 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleExecutable</key><string>Silica</string>
   <key>CFBundleIconFile</key><string>Silica</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.3.9</string>
-  <key>CFBundleVersion</key><string>24</string>
+  <key>CFBundleShortVersionString</key><string>0.4.0</string>
+  <key>CFBundleVersion</key><string>25</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
 </dict></plist>
 PLIST
+# Marked as a local build, so Settings can tell it from a release. make_dmg.sh takes the mark off what it packs.
+STAMP="$(git rev-parse --short HEAD 2>/dev/null || echo "no commit")$(git diff --quiet HEAD 2>/dev/null || echo " + edits") · $(date '+%d %b %H:%M')"
+/usr/libexec/PlistBuddy -c "Add :SilicaDevBuild string $STAMP" "$APP/Contents/Info.plist"
 touch "$APP"
 echo "built $PWD/$APP"

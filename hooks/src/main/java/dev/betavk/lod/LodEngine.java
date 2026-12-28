@@ -47,6 +47,9 @@ public final class LodEngine {
     private static final ConcurrentHashMap<Long, LodNode> readyNodes = new ConcurrentHashMap<>();
     private static final Set<Long> selectedKeys = new HashSet<>();
     private static final List<LodNode> selectedList = new ArrayList<>();
+    // selectedList is filled one 128-block square at a time: where each square's pieces end, so one out of view is skipped whole.
+    private static int[] squareEnd = new int[512], squareX = new int[512], squareZ = new int[512];
+    private static int squares;
     private static final List<LodNode> pendingMesh = new ArrayList<>();
     private static final List<LodNode> visible = new ArrayList<>();
     private static final List<LodNode> visibleTrans = new ArrayList<>();
@@ -63,6 +66,9 @@ public final class LodEngine {
     private static int lastRealChunks = -1, lastLodChunks = -1;
     private static int lastCamCX = Integer.MIN_VALUE, lastCamCZ = Integer.MIN_VALUE;
     public static int drawnLastFrame;
+    private static final long SELECT_EVERY_NS = 100_000_000L;
+    private static long lastSelectAt;
+    private static int selection;   // which layout pass a node was last listed by
     private static final Frustrum sharedFrustum = new Frustrum();
 
     public static int jobsWaiting() {
@@ -103,7 +109,15 @@ public final class LodEngine {
     }
 
     public static long key(int level, int gx, int gz) {
-        return ((long) level << 56) | ((long) (gx & 0xFFFFFFFL) << 28) | (gz & 0xFFFFFFFL);
+        return mix(((long) level << 56) | ((long) (gx & 0xFFFFFFFL) << 28) | (gz & 0xFFFFFFFL));
+    }
+
+    /**
+     * Scrambles a packed coordinate, one to one. A Long's hash folds its two halves together, so coordinates packed side by side put thousands
+     * of keys into a handful of buckets, and looking them up took half of every frame.
+     */
+    static long mix(long packed) {
+        return packed * 0x9E3779B97F4A7C15L;
     }
 
     public static boolean isActive(Minecraft mc) {
@@ -113,6 +127,42 @@ public final class LodEngine {
         int lod = Opts.effectiveLodChunks(mc.gameSettings);
         int real = Opts.effectiveChunks(mc.gameSettings);
         return lod > real;
+    }
+
+    private static double builtEdge, shownEdge;
+    private static long shownAt;
+    private static long shortSince;   // when the built terrain last fell short of the fog
+
+    /**
+     * How far the fog may reach: to the nearest stand-in that is still being generated, so the last chunk is always inside it. It moves out
+     * as terrain fills in and otherwise holds still: pieces are remade all the time while you move, and following each one made the fog
+     * swell and shrink. It only comes in when a gap stays for seconds, or opens far inside it.
+     */
+    public static float fogEdge(float realFar, float far) {
+        double target = Math.max(realFar, Math.min(far, builtEdge));
+        long now = System.nanoTime();
+        double dt = Math.min(0.25, (now - shownAt) / 1e9);
+        shownAt = now;
+        shownEdge = Math.max(realFar, Math.min(far, shownEdge));
+        if (target >= shownEdge * 0.95) shortSince = 0;
+        else if (shortSince == 0) shortSince = now;
+        if (target > shownEdge) shownEdge += (target - shownEdge) * (1.0 - Math.exp(-dt / 1.5));
+        else if (shortSince != 0 && (now - shortSince > 4_000_000_000L || target < shownEdge * 0.5)) {
+            shownEdge += (target - shownEdge) * (1.0 - Math.exp(-dt / 2.0));
+        }
+        return (float) shownEdge;
+    }
+
+    /** Distance from the camera to the nearest selected node with nothing to draw yet. */
+    private static double nearestMissing(double camX, double camZ, double maxBlocks) {
+        double edge = maxBlocks;
+        for (int i = 0, sz = selectedList.size(); i < sz; i++) {
+            LodNode n = selectedList.get(i);
+            if (n.dataReady) continue;
+            double size = n.span * 16.0, minX = n.gx * size, minZ = n.gz * size;
+            edge = Math.min(edge, Math.hypot(Math.max(Math.max(minX - camX, camX - minX - size), 0.0), Math.max(Math.max(minZ - camZ, camZ - minZ - size), 0.0)));
+        }
+        return edge;
     }
 
     public static float effectiveFarPlane(Minecraft mc, float realFar) {
@@ -125,8 +175,10 @@ public final class LodEngine {
         epoch++;
         jobs.clear();
         done.clear();
+        selection++;
         selectedKeys.clear();
         selectedList.clear();
+        squares = 0;
         pendingMesh.clear();
         visible.clear();
         visibleTrans.clear();
@@ -145,6 +197,7 @@ public final class LodEngine {
         LodDiskCache.reset(LodChunkSource.saveDirectory(), worldSeed);
         lastRealChunks = -1;
         lastLodChunks = -1;
+        builtEdge = shownEdge = 0;
     }
 
     /** Game thread: a chunk was explicitly edited or saved — capture it if changed and rebuild L0..L4 nodes. */
@@ -173,6 +226,7 @@ public final class LodEngine {
             int shift = lvl <= 1 ? 0 : (lvl - 1);
             LodNode n = nodes.get(key(lvl, cx >> shift, cz >> shift));
             if (n != null) {
+                n.edits++;
                 n.dataDirty = true;
                 n.version++;
             }
@@ -228,9 +282,8 @@ public final class LodEngine {
         int mask = 0;
         int c0x = n.gx * n.span, c1x = c0x + n.span - 1;
         int c0z = n.gz * n.span, c1z = c0z + n.span - 1;
-        int[][] probes = {{c0x - 1, c0z}, {c1x + 1, c0z}, {c0x, c0z - 1}, {c0x, c1z + 1}};
         for (int k = 0; k < 4; k++) {
-            int px = probes[k][0], pz = probes[k][1];
+            int px = k == 0 ? c0x - 1 : k == 1 ? c1x + 1 : c0x, pz = k == 2 ? c0z - 1 : k == 3 ? c1z + 1 : c0z;
             boolean found = LodChunkSource.peekSnap(px, pz) != null;
             for (int lvl = 0; lvl <= 4 && !found; lvl++) {
                 int shift = lvl <= 1 ? 0 : (lvl - 1);
@@ -282,6 +335,7 @@ public final class LodEngine {
                     boolean fancy = mcInst == null || mcInst.gameSettings.fancyGraphics;
                     int bg = Opts.betterGrass;
                     LodMesher.Mesh m = LodMesher.mesh(node, nb, table, skySub, fancy, scratch);
+                    place(node, m);
                     done.add(new BuiltMesh(node, j.epoch, node.version, skySub, fancy, bg, nbMask, m));
                 } else {
                     ensureData(wg, node.level, node.gx, node.gz, j.epoch);
@@ -307,7 +361,9 @@ public final class LodEngine {
             if (n == null) return null;
             if (n.dataReady && !n.dataDirty) return n;
 
-            boolean loadedFromDisk = !n.dataDirty && LodDiskCache.load(n);
+            boolean wasDirty = n.dataDirty;
+            int seen = n.edits;
+            boolean loadedFromDisk = !wasDirty && LodDiskCache.load(n);
             if (!loadedFromDisk) {
                 if (level <= 1) {
                     LodChunkSource.ChunkSnap snap = LodChunkSource.fetch(gx, gz, wg);
@@ -332,8 +388,9 @@ public final class LodEngine {
                                 }
                             } else if (!child.dataReady || child.dataDirty) {
                                 if (cLvl == 1) {
+                                    int childSeen = child.edits;
                                     LodDownsampler.fromChunk(LodChunkSource.fetch(cgx, cgz, wg), child);
-                                    child.dataDirty = false;
+                                    refilled(child, childSeen);
                                     publish(ck, child);
                                     LodDiskCache.saveAsync(child);
                                 } else {
@@ -349,12 +406,18 @@ public final class LodEngine {
                 }
             }
             if (ep != epoch) return null;
-            n.dataDirty = false;
+            if (wasDirty) refilled(n, seen);
             publish(k, n);
             if (!loadedFromDisk) LodDiskCache.saveAsync(n);
         }
         buildLocks.remove(k);
         return n;
+    }
+
+    /** Worker: new data is in. An edit made while it was being read leaves the node dirty, so it is read again. */
+    private static void refilled(LodNode n, int editsBefore) {
+        if (n.edits == editsBefore) n.dataDirty = false;
+        n.version++;   // a mesh made from the old data is out of date
     }
 
     /** Worker: offers a built node to the others, unless the game thread evicted it meanwhile (it would then be held, and never refreshed, forever). */
@@ -415,7 +478,9 @@ public final class LodEngine {
         WorldRenderer[] wrs = rg.worldRenderers;
         int W = rg.renderChunksWide, T = rg.renderChunksTall, D = rg.renderChunksDeep;
         if (wrs == null || W <= 0 || T <= 0 || D <= 0) return false;
-        int gx = Math.floorMod(cx, W), gz = Math.floorMod(cz, D);
+        int gx = cx % W, gz = cz % D;
+        if (gx < 0) gx += W;
+        if (gz < 0) gz += D;
         int wx = cx << 4, wz = cz << 4;
         WorldRenderer w0 = wrs[gz * T * W + gx];
         if (w0.posX != wx || w0.posZ != wz) return false;
@@ -501,7 +566,8 @@ public final class LodEngine {
     }
 
     private static boolean isListed(int level, int cx, int cz) {
-        return selectedKeys.contains(key(level, cx, cz)) && isNodeBaked(level, cx, cz);
+        LodNode n = nodes.get(key(level, cx, cz));
+        return n != null && n.selection == selection && n.dataReady && n.opaqueList >= 0;
     }
 
     private static boolean isNodeBaked(int level, int gx, int gz) {
@@ -518,6 +584,7 @@ public final class LodEngine {
             nodes.put(k, node);
         }
         node.lastSeenFrame = frameNo;
+        node.selection = selection;
         if ((!node.dataReady || node.dataDirty) && !node.queuedData && jobs.size() < DATA_QUEUE_CAP) {
             node.queuedData = true;
             jobs.add(new Job(false, node, (int) d + level * 8, epoch, node.version));
@@ -747,8 +814,10 @@ public final class LodEngine {
         int l3Cut = (int) (realBlocks * 1.5 + (q == 2 ? 1200.0 : 960.0));
         int[] cutoffs = {l0Cut, l1Cut, l2Cut, l3Cut, (int) maxBlocks};
 
+        selection++;
         selectedKeys.clear();
         selectedList.clear();
+        squares = 0;
         pendingMesh.clear();
         int camCX = (int) Math.floor(camX) >> 4;
         int camCZ = (int) Math.floor(camZ) >> 4;
@@ -759,13 +828,27 @@ public final class LodEngine {
         RenderGlobal rg = mc.renderGlobal;
         for (int dz = -spanR; dz <= spanR; dz++) {
             for (int dx = -spanR; dx <= spanR; dx++) {
+                int before = selectedList.size();
                 selectNode(rg, 4, rx0 + dx, rz0 + dz, camCX, camCZ, innerSafe, camX, camZ, maxBlocks, cutoffs);
+                if (selectedList.size() == before) continue;
+                if (squares == squareEnd.length) {
+                    squareEnd = java.util.Arrays.copyOf(squareEnd, squares * 2);
+                    squareX = java.util.Arrays.copyOf(squareX, squares * 2);
+                    squareZ = java.util.Arrays.copyOf(squareZ, squares * 2);
+                }
+                squareEnd[squares] = selectedList.size();
+                squareX[squares] = rx0 + dx;
+                squareZ[squares++] = rz0 + dz;
             }
         }
 
+        builtEdge = nearestMissing(camX, camZ, maxBlocks);
+
         // Release GPU display lists once out of view for ~GPU_EVICT_FRAMES, and trim CPU voxels only above MAX_CACHE_BYTES
         // (preferring heavy L0 nodes first; everything stays in compressed disk cache under saves/<world>/lod/).
-        if (frameNo % 120 == 0 || real != lastRealChunks || lod != lastLodChunks) {
+        // Not "frameNo % 120": this runs by the clock, and could miss that frame number for minutes on end.
+        if (frameNo - lastTrimFrame >= 120 || frameNo < lastTrimFrame || real != lastRealChunks || lod != lastLodChunks) {
+            lastTrimFrame = frameNo;
             lastRealChunks = real;
             lastLodChunks = lod;
             long cacheBytes = 0L;
@@ -808,6 +891,14 @@ public final class LodEngine {
         }
     }
 
+    /** The frustum test on one corner per plane instead of the game's eight; coordinates are relative to the camera. */
+    private static boolean inView(double x, double y, double z, double size, double top) {
+        return dev.betavk.hooks.mesh.CaveCull.fastBoxInFrustum(sharedFrustum.clippingHelper, x, y, z, x + size, top, z + size);
+    }
+
+    private static long lastTrimFrame;
+    private static final long NEIGHBOR_ASK_NS = 250_000_000L;
+
     /** Pass 0 (opaque + alpha cutout leaves). Called immediately after RenderGlobal pass 0. */
     public static void renderPass0(Minecraft mc, EntityLiving ent, float pt) {
         deletePendingLists();
@@ -826,12 +917,14 @@ public final class LodEngine {
         int camCX = (int) Math.floor(camX) >> 4;
         int camCZ = (int) Math.floor(camZ) >> 4;
         frameNo++;
-        if (frameNo == 1 || frameNo % 8 == 0
+        long now = System.nanoTime();
+        if (frameNo == 1 || now - lastSelectAt >= SELECT_EVERY_NS   // by the clock: every few frames was 60 times a second at high frame rates
                 || camCX != lastCamCX || camCZ != lastCamCZ
                 || Opts.effectiveChunks(mc.gameSettings) != lastRealChunks
                 || Opts.effectiveLodChunks(mc.gameSettings) != lastLodChunks) {
             lastCamCX = camCX;
             lastCamCZ = camCZ;
+            lastSelectAt = now;
             updateQuadtree(mc, camX, camZ);
         }
 
@@ -842,48 +935,62 @@ public final class LodEngine {
         int betterGrass = Opts.betterGrass;
 
         int meshQueued = 0;
-        for (int i = 0, sz = selectedList.size(); i < sz; i++) {
-            LodNode n = selectedList.get(i);
-            if (!n.dataReady) continue;
-            n.fade = 0F;
-            if (n.level <= 1) {
-                if (isRealChunkCovered(rg, n.gx, n.gz)) {   // otherwise the stand-in is drawn whole, whatever the real side decided
-                    if (!Handover.active(frameNo) || Handover.near(n.gx, n.gz)) continue;
-                    float real = Handover.share(rg, n.gx, n.gz, frameNo);
-                    if (real >= 1F) continue;
-                    n.fade = -real;   // the pixels the real chunk is not drawing
+        for (int sq = 0, i = 0; sq < squares; sq++) {
+            double bx = squareX[sq] * 128.0, bz = squareZ[sq] * 128.0;
+            if (!inView(bx - camX, -camY, bz - camZ, 128.0, 128.0 - camY)) {
+                i = squareEnd[sq];
+                continue;
+            }
+            for (; i < squareEnd[sq]; i++) {
+                LodNode n = selectedList.get(i);
+                if (!n.dataReady) continue;
+                double size = n.span * 16.0;
+                double ox = n.gx * size, oz = n.gz * size;
+                // First, the cheapest way out: most pieces are behind you, and asking whether real terrain covers one costs far more than this.
+                if (!inView(ox - camX, -camY, oz - camZ, size, 128.0 - camY)) continue;
+
+                n.fade = 0F;
+                if (n.level <= 1) {
+                    if (isRealChunkCovered(rg, n.gx, n.gz)) {   // otherwise the stand-in is drawn whole, whatever the real side decided
+                        if (!Handover.active(frameNo) || Handover.near(n.gx, n.gz)) continue;
+                        float real = Handover.share(rg, n.gx, n.gz, frameNo, true);
+                        if (real >= 1F) continue;
+                        n.fade = -real;   // the pixels the real chunk is not drawing
+                    }
                 }
+
+                // Only a piece still missing a neighbour has anything to learn, and it need not ask every frame.
+                int nbMask = n.bakedNeighborMask;
+                if (nbMask != 15 && now - n.neighborsAskedAt >= NEIGHBOR_ASK_NS) {   // by the clock: by the frame was 50 times a second when fast
+                    n.neighborsAskedAt = now + (i & 31) * 1_000_000L;   // spread them out
+                    nbMask = neighborMask(n);
+                }
+
+                boolean needsMesh = !n.dataDirty && (n.bakedVersion != n.version
+                        || n.bakedLightSub != skySub
+                        || n.bakedFancy != fancy
+                        || n.bakedBetterGrass != betterGrass
+                        || (nbMask & ~n.bakedNeighborMask) != 0);
+                if (needsMesh && !n.queuedMesh && meshQueued < 64 && done.size() < 128) {
+                    n.queuedMesh = true;
+                    double cx = ox + size * 0.5 - camX, cz = oz + size * 0.5 - camZ;
+                    int dist = (int) Math.sqrt(cx * cx + cz * cz);
+                    jobs.add(new Job(true, n, dist - 50000, epoch, n.version));
+                    meshQueued++;
+                }
+
+                if (n.opaqueList >= 0) visible.add(n);
+                if (n.transList >= 0) visibleTrans.add(n);
             }
-
-            double size = n.span * 16.0;
-            double ox = n.gx * size, oz = n.gz * size;
-            if (!sharedFrustum.isBoxInFrustum(ox, 0.0, oz, ox + size, 128.0, oz + size)) continue;
-
-            int nbMask = neighborMask(n);
-
-            boolean needsMesh = n.bakedVersion != n.version
-                    || n.bakedLightSub != skySub
-                    || n.bakedFancy != fancy
-                    || n.bakedBetterGrass != betterGrass
-                    || (nbMask & ~n.bakedNeighborMask) != 0;
-            if (needsMesh && !n.queuedMesh && meshQueued < 64 && done.size() < 128) {
-                n.queuedMesh = true;
-                double cx = ox + size * 0.5 - camX, cz = oz + size * 0.5 - camZ;
-                int dist = (int) Math.hypot(cx, cz);
-                jobs.add(new Job(true, n, dist - 50000, epoch, n.version));
-                meshQueued++;
-            }
-
-            if (n.opaqueList >= 0) visible.add(n);
-            if (n.transList >= 0) visibleTrans.add(n);
         }
 
         for (int i = 0, psz = pendingMesh.size(); i < psz && meshQueued < 64 && done.size() < 128; i++) {
             LodNode n = pendingMesh.get(i);
-            if (!n.dataReady || n.queuedMesh || n.opaqueList >= 0) continue;
+            // Already built as it stands: a piece with nothing opaque in it has no list, and was rebuilt every frame for ever.
+            if (!n.dataReady || n.dataDirty || n.queuedMesh || n.opaqueList >= 0 || n.bakedVersion == n.version) continue;
             double size = n.span * 16.0;
             double cx = n.gx * size + size * 0.5 - camX, cz = n.gz * size + size * 0.5 - camZ;
-            int dist = (int) Math.hypot(cx, cz);
+            int dist = (int) Math.sqrt(cx * cx + cz * cz);
             n.queuedMesh = true;
             jobs.add(new Job(true, n, dist - 40000, epoch, n.version));
             meshQueued++;
@@ -911,6 +1018,25 @@ public final class LodEngine {
         drawNodes(visibleTrans, true, camX, camY, camZ);
     }
 
+    /** Pieces are drawn a square of this many blocks at a time, like the real chunks: one move of the camera, one batch of draws. */
+    private static final int BATCH = 1024;
+    private static java.nio.IntBuffer batch = java.nio.ByteBuffer.allocateDirect(4096 * 4).order(java.nio.ByteOrder.nativeOrder()).asIntBuffer();
+
+    /** Moves a finished mesh to where its piece sits inside its square (every piece is a power of two wide, so none straddles two). */
+    private static void place(LodNode n, LodMesher.Mesh m) {
+        int size = n.span * 16;
+        float x = Math.floorMod(n.gx * size, BATCH), z = Math.floorMod(n.gz * size, BATCH);
+        shift(m.opaque, m.opaqueVerts, x, z);
+        shift(m.trans, m.transVerts, x, z);
+    }
+
+    private static void shift(int[] data, int verts, float x, float z) {
+        for (int i = 0, end = verts * 8; i < end; i += 8) {
+            data[i] = Float.floatToRawIntBits(Float.intBitsToFloat(data[i]) + x);
+            data[i + 2] = Float.floatToRawIntBits(Float.intBitsToFloat(data[i + 2]) + z);
+        }
+    }
+
     private static void drawNodes(List<LodNode> list, boolean pass1, double camX, double camY, double camZ) {
         VulkanRenderer vk = Gfx.get() instanceof VulkanRenderer v ? v : null;
         if (vk != null) {
@@ -919,15 +1045,25 @@ public final class LodEngine {
             Gfx.glDisable(Gfx.GL_TEXTURE_2D);
         }
         try {
+            int squareX = 0, squareZ = 0;
+            batch.clear();
             for (int i = 0, sz = list.size(); i < sz; i++) {
                 LodNode n = list.get(i);
-                double size = n.span * 16.0;
-                if (vk != null) vk.setFade(n.fade);
-                Gfx.glPushMatrix();
-                Gfx.glTranslatef((float) (n.gx * size - camX), (float) (-camY), (float) (n.gz * size - camZ));
-                Gfx.glCallList(pass1 ? n.transList : n.opaqueList);
-                Gfx.glPopMatrix();
+                int size = n.span * 16;
+                int sx = Math.floorDiv(n.gx * size, BATCH), sz2 = Math.floorDiv(n.gz * size, BATCH);
+                // A piece fading in or out has its own share of the pixels, so it goes alone; order is kept, which water needs.
+                if (batch.position() > 0 && (sx != squareX || sz2 != squareZ || n.fade != 0F)) drawBatch(squareX, squareZ, camX, camY, camZ);
+                squareX = sx;
+                squareZ = sz2;
+                if (batch.position() == batch.capacity()) drawBatch(squareX, squareZ, camX, camY, camZ);
+                batch.put(pass1 ? n.transList : n.opaqueList);
+                if (n.fade != 0F && vk != null) {
+                    vk.setFade(n.fade);
+                    drawBatch(squareX, squareZ, camX, camY, camZ);
+                    vk.setFade(0F);
+                }
             }
+            if (batch.position() > 0) drawBatch(squareX, squareZ, camX, camY, camZ);
         } finally {
             if (vk != null) {
                 vk.setFade(0F);
@@ -936,5 +1072,14 @@ public final class LodEngine {
                 Gfx.glEnable(Gfx.GL_TEXTURE_2D);
             }
         }
+    }
+
+    private static void drawBatch(int squareX, int squareZ, double camX, double camY, double camZ) {
+        batch.flip();
+        Gfx.glPushMatrix();
+        Gfx.glTranslatef((float) ((double) squareX * BATCH - camX), (float) (-camY), (float) ((double) squareZ * BATCH - camZ));
+        Gfx.glCallLists(batch);
+        Gfx.glPopMatrix();
+        batch.clear();
     }
 }

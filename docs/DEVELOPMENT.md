@@ -25,11 +25,49 @@ The app registration needs the iOS / macOS redirect URI `msauth.dev.betavk.launc
 
 How it works: `tools/mcprep` (ASM) prepares the jar; `agent/` is a Java agent that applies the patch definitions in `hooks/` (`dev.betavk.hooks.PatchSet`) to the game's
 classes as they load; the hook classes are our own implementations (rendering workers, chunk prefetch and saves, inventory, options, HUD). `agent:selfTest` checks the patch kinds,
-`-Dbetavk.test=hud|video|inv|world|fly|lod|worlds` (see `hooks/.../TestHarness`) check the patched game. Multiplayer online-mode needs `-Dbetavk.joinUrl`. Your own skin and cape come from your signed-in profile; other players are looked up by name on Mojang's servers in the background (`dev.betavk.net.Skins`; `-Dbetavk.skins=off` disables it, `-Dbetavk.skinUrl`/`-Dbetavk.cloakUrl` point at your own host instead; `-Dbetavk.test=skins` checks it).
+`-Dbetavk.test=hud|video|inv|world|fly|lod|worlds` (see `hooks/.../TestHarness`) check the patched game. Multiplayer online-mode needs `-Dbetavk.joinUrl`. Your own skin and cape come from your signed-in profile; other players are looked up by name on Mojang's servers in the background (`dev.betavk.net.Skins`; the launcher's "Show player skins and capes" switch or `-Dbetavk.skins=off` disables it, `-Dbetavk.skinUrl`/`-Dbetavk.cloakUrl` point at your own host instead; `-Dbetavk.test=skins` checks it).
 
 ## Quality of life (patched build)
 
-Inventory: drag to spread a stack, number keys over a slot swap with the hotbar, Q and Ctrl+Q drop one or all, shift + double-click moves every stack of a kind, scroll over a slot to move one item across, Sort buttons, shift-click crafting results crafts as many as possible, durability numbers in tooltips. Visuals & world: Better Grass (`Off`, `Fast`, `Fancy` in Video Settings), `2–32` chunk render distance slider, true-textured 5-tier distant LODs with `.lod` disk cache and border trees. Menus: FOV and sensitivity on the main Options screen, Music & Sounds (master, music, effects, ambient), GUI scale `1x–4x`, World options (autosave interval, backups), Resume on the title screen, a sortable world list with seeds. In game: a fuller F3 screen, middle-click pick block, zoom, FPS counter, optional `/fly` command with speed control. Gameplay is vanilla (no sprinting or hunger).
+Inventory: drag to spread a stack, number keys over a slot swap with the hotbar, Q and Ctrl+Q drop one or all, shift + double-click moves every stack of a kind, scroll over a slot to move one item across, Sort buttons, shift-click crafting results crafts as many as possible, durability numbers in tooltips. Visuals & world: Better Grass (`Fast` or `Fancy` in Video Settings), `2–32` chunk render distance slider, true-textured 5-tier distant LODs with `.lod` disk cache and border trees. Menus: FOV and sensitivity on the main Options screen, Music & Sounds (master, music, effects, ambient), GUI scale `1x–4x`, World options (autosave interval, backups), Resume on the title screen, a sortable world list with seeds. In game: a fuller F3 screen, middle-click pick block, zoom, FPS counter, optional `/fly` command with speed control. Gameplay is vanilla (no sprinting or hunger). Each of these features is a mod, switched on and off in the launcher (see below); mods for others to write are in [MODDING.md](MODDING.md).
+
+## Quirks: read before changing things
+
+**The game code**
+- You compile against *your* jar, renamed with RetroMCP's b1.7.3 names. Other versions are renamed to the same names, but classes, methods and fields
+  come and go between them. Anything that is not in every version goes through `McCompat` (capability flags `HAS_*`, reflection, small nested
+  classes that are only loaded when safe). A direct reference compiles fine and crashes at run time on an older version with `NoSuchMethodError`.
+- Hooks are applied by `PatchSet` as classes load. A patch that cannot apply stops the JVM with exit code 3 rather than running unpatched. Patches
+  that only some versions need must be marked optional.
+- Game classes are class-file version 49; the agent recomputes what newer versions need.
+- Keys use LWJGL 2 codes (C 46, B 48, M 50) even though the window is GLFW.
+- macOS needs `-XstartOnFirstThread` and AWT headless. Never open an AWT window.
+- There are two renderers. Game code calls the generated `Renderer` interface (`scripts/GenGfx.java`), never OpenGL directly. After drawing
+  translucent HUD shapes, reset the colour with `Gfx.glColor4f(1, 1, 1, 1)` or the next text is tinted.
+
+**Mods (features players can switch off)**
+- A mod is switched only in the launcher, which passes `-Dbetavk.mods=id,id`; do not add an in-game toggle for one. The exceptions are Distant Terrain (LODs ON/OFF in LOD Settings), Chunk Animation and Connected Textures (both in Video Settings), which also have an in-game button while the mod is on.
+- Not mods: zoom, extra screen info and skins are always on; the FPS counter (on by default), sound captions, continuous music and world backups
+  (all off by default) are changed in the game's own menus.
+- To add one: an entry in `launcher/.../Core/Mods.swift`, the same id in `hooks/.../Mods.java` (and in `DEFAULTS` if on by default), gate the
+  feature with `Mods.on("id")`, and give it a clip: add a scene to `hooks/.../ModClips.java`, record with `-Dbetavk.test=modclips -Dbetavk.width=960 -Dbetavk.height=600`, then
+  `swift launcher/make_mod_clips.swift <folder>` writes `launcher/Mods/<id>.mp4` and `.jpg` (960 x 600).
+- `Mods.apply()` runs after `options.txt` is read and overrides the matching options.
+- Performance work and bug fixes are not mods.
+- The API in `dev.betavk.api` is a promise to mod authors: add to it, never change or remove, and raise `Silica.API` when adding.
+
+**The launcher**
+- `@Local` instead of `@State`: `@State` is a macro that the Command Line Tools cannot compile.
+- `ImageRenderer` (`--snapshots`) draws nothing inside a `ScrollView`; use `ScrollOrPlain`.
+- A downloaded hotfix in `hotfix-stage` takes over from the build inside the app. When testing your own build, check which one is running.
+- A change to the hooks or agent makes the launcher re-check every custom jar on the next start.
+
+**Testing**
+- In-game checks are methods in `TestHarness`, run with `JVM_ARGS="-Dbetavk.test=<name> -Dbetavk.test.dir=<folder>" scripts/run-patched.sh`.
+  They open a real window. Set `BETAVK_HOME` to a throwaway folder so they do not touch your worlds.
+- A check that needs a feature that is off by default sets `Mods.enabled` and calls `Mods.apply()` itself.
+- The game catches its own crashes and exits with code 0: read the log for stack traces.
+- Most checks only run on Beta 1.7.3. Try older versions by hand after touching anything that reads the world.
 
 ## Layout
 
@@ -42,6 +80,7 @@ Inventory: drag to spread a stack, number keys over a slot swap with the hotbar,
 | `launcher/` | SwiftUI launcher (Swift 5 mode, macOS 14+, builds with Command Line Tools) |
 | `spike/` | The Phase 1 Vulkan/MoltenVK spike |
 | `scripts/` | `env.sh` (arm64 JDK), `bench.sh`, `bench_table.py`, `imgdiff.py`, `jfr_top.py`, `GenGfx.java` (generates the Renderer layer) |
+| `docs/MODDING.md`, `hooks/.../dev/betavk/api` | The mod guide and the mod API |
 | `CHANGELOG.md` | Every migrated or rewritten class, with measurements |
 
 ## Build and run

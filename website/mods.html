@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0a0d11">
+<meta name="description" content="Make a Silica mod in two commands, or add your classic Beta 1.7.3 jar mod from the launcher.">
+<title>Mods: Silica</title>
+<link rel="canonical" href="https://silicalauncher.xyz/mods">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Silica">
+<meta property="og:title" content="Mods: Silica">
+<meta property="og:description" content="Make a Silica mod in two commands, or add your classic Beta 1.7.3 jar mod from the launcher.">
+<meta property="og:url" content="https://silicalauncher.xyz/mods">
+<meta property="og:image" content="https://silicalauncher.xyz/assets/shot-lod.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Mods: Silica">
+<meta name="twitter:description" content="Make a Silica mod in two commands, or add your classic Beta 1.7.3 jar mod from the launcher.">
+<meta name="twitter:image" content="https://silicalauncher.xyz/assets/shot-lod.jpg">
+<link rel="icon" href="assets/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"></noscript>
+<link rel="stylesheet" href="silica.css?v=10">
+<script>document.documentElement.classList.add('js')</script>
+<script type="module">
+  import { inject } from "https://cdn.jsdelivr.net/npm/@vercel/analytics@2.0.1/dist/index.mjs";
+  inject();
+</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-down" viewBox="0 0 16 16"><path d="M8 2v8M4.5 6.8L8 10.3l3.5-3.5M3 13.5h10"/></symbol>
+  <symbol id="i-right" viewBox="0 0 16 16"><path d="M3 8h10M9 4l4 4-4 4"/></symbol>
+  <symbol id="i-gh" viewBox="0 0 16 16"><path fill="currentColor" stroke="none" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 16 16"><path d="M5 11l6-6M6.5 5H11v4.5"/></symbol>
+</svg>
+<a class="skip" href="#main">Skip to content</a>
+<header class="masthead">
+  <a class="brand" href="/"><img src="assets/icon.png" width="34" height="34" alt=""><span>Silica</span></a>
+  <nav aria-label="Main">
+    <a href="/features">Features</a>
+    <a href="/mods" aria-current="page">Mods</a>
+    <a href="/performance">Performance</a>
+    <a href="/roadmap">Roadmap</a>
+    <a href="/players">Players</a>
+    <a href="/docs">Docs</a>
+    <a href="/download">Download</a>
+    <a href="/download#faq">FAQ</a>
+  </nav>
+  <div class="bar-actions">
+    <a class="gh-link" href="https://github.com/undrwtrsprite/silica" aria-label="Silica on GitHub"><svg class="ico fill" aria-hidden="true"><use href="#i-gh"/></svg><span>GitHub</span></a>
+    <a class="btn primary sm" href="https://github.com/undrwtrsprite/silica/releases/download/v0.4.0/Silica-0.4.0.dmg" download>Download</a>
+  </div>
+</header>
+
+<main id="main">
+  <section class="page-hero solo" aria-labelledby="h1" style="padding-bottom:clamp(32px,4vw,56px)">
+    <canvas class="docs-bg dither-bg" aria-hidden="true"></canvas>
+    <div class="inner">
+      <span class="kicker"><b>Mods</b> / API version 1</span>
+      <h1 id="h1">Make it <span class="hl">yours.</span></h1>
+      <p class="lede">One small jar that works on every Golden Age version Silica runs, or bring the classic jar mod you already have.</p>
+    </div>
+  </section>
+
+  <section class="block" style="padding-top:clamp(24px,4vw,48px)">
+    <div class="inner docs-layout">
+      <aside class="docs-side" aria-label="Mod guide navigation">
+        <nav>
+          <a href="#first" aria-current="true">Your first mod</a>
+          <a href="#api">The API</a>
+          <a href="#classic">Classic jar mods</a>
+          <a href="#port">Porting</a>
+          <a href="#share">Sharing and safety</a>
+        </nav>
+      </aside>
+
+      <div class="docs-main">
+        <article class="doc-section" id="first">
+          <span class="kicker"><b>01</b> / Start</span>
+          <h2>Your first mod in two commands</h2>
+          <p>Install and set up Silica first: the build uses its Java and its <code>hooks.jar</code>.</p><pre><code>curl -fsSLO https://silicalauncher.xyz/new-mod.sh &amp;&amp; sh new-mod.sh my-mod</code></pre><pre><code>cd my-mod &amp;&amp; sh build.sh install</code></pre><p>Start the game: your position shows in the corner and <code>/hello</code> answers. The mod is listed on the launcher's Mods page.</p><pre><code>public final class MyMod implements SilicaMod {
+    @Override public void onLoad(Silica silica) {
+        silica.onKey(34, () -&gt; {   // G
+            var p = silica.player();
+            if (p != null) silica.message("You are at " + (int) p.x() + ", " + (int) p.z());
+        });
+    }
+}</code></pre><p><code>silica.mod.properties</code> names the mod: <code>id</code>, <code>name</code>, <code>version</code>, <code>author</code>, <code>description</code>, <code>main</code> (your class) and <code>api</code>.</p>
+        </article>
+
+        <article class="doc-section" id="api">
+          <span class="kicker"><b>02</b> / Reference</span>
+          <h2>What a mod can do</h2>
+          <p>Everything runs on the game thread. A mod that throws is switched off until the next launch. The API only grows.</p><div class="tablewrap card"><table class="doc-table"><thead><tr><th scope="col">Call</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>onTick(task)</code></td><td>20 times a second</td></tr><tr><td><code>onHud(draw)</code></td><td>Draw every frame: text, filled rectangles, screen size</td></tr><tr><td><code>onKey(code, task)</code></td><td>A key pressed in the world (LWJGL 2 codes)</td></tr><tr><td><code>onCommand(name, task)</code></td><td>Answers /name, only the player sees it</td></tr><tr><td><code>onWorldJoin(task)</code></td><td>A world was entered</td></tr><tr><td><code>player()</code></td><td>Position, facing and health; null outside a world</td></tr><tr><td><code>blockId / blockData</code></td><td>Read the world</td></tr><tr><td><code>setBlock</code></td><td>Change it, single player only</td></tr><tr><td><code>worldTime()</code></td><td>Ticks; a day is 24000</td></tr><tr><td><code>texturePack()</code></td><td>File name of the texture pack in use, or <code>Default</code></td></tr><tr><td><code>textureSize()</code></td><td>Pixels across a terrain tile: 16, or more with a sharper pack</td></tr><tr><td><code>connectedTextures()</code></td><td>Whether glass and bookshelves are joining up (the Connected Textures mod)</td></tr><tr><td><code>setConnectedTextures(on)</code></td><td>Switch the joining on or off, like the Video Settings button</td></tr><tr><td><code>message(text)</code></td><td>A chat line for this player</td></tr><tr><td><code>dataDir()</code></td><td>The mod's own folder for saved files</td></tr><tr><td><code>log(text)</code></td><td>The game log</td></tr><tr><td><code>gameVersion()</code></td><td>Such as b1.7.3</td></tr></tbody></table></div><p>Not there yet: new blocks, items, mobs, recipes and world generation.</p>
+        </article>
+
+        <article class="doc-section" id="classic">
+          <span class="kicker"><b>03</b> / No code needed</span>
+          <h2>Classic Beta 1.7.3 jar mods</h2>
+          <ol class="doc-steps"><li>Open <b>Mods</b> in the launcher and choose <b>Add a classic mod…</b></li><li>Pick the mod's <code>.zip</code> or <code>.jar</code>, with ModLoader too if it needs it.</li><li>Silica installs it on a copy of your game, checks it and makes a new instance. Your normal game is untouched.</li></ol><p>The check says what will and will not work. Mods that replace the renderer, such as OptiFine or shaders, will not.</p>
+        </article>
+
+        <article class="doc-section" id="port">
+          <span class="kicker"><b>04</b> / Porting</span>
+          <h2>From jar mod to Silica mod</h2>
+          <div class="tablewrap card"><table class="doc-table"><thead><tr><th scope="col">Classic habit</th><th scope="col">Silica</th></tr></thead><tbody><tr><td><code>OnTickInGame</code></td><td>onTick</td></tr><tr><td><code>Drawing in GuiIngame</code></td><td>onHud</td></tr><tr><td><code>ModLoader.RegisterKey</code></td><td>onKey</td></tr><tr><td><code>Editing GuiChat</code></td><td>onCommand</td></tr><tr><td><code>mc.thePlayer.posX</code></td><td>player().x()</td></tr><tr><td><code>world.getBlockId</code></td><td>blockId</td></tr><tr><td><code>setBlockAndMetadataWithNotify</code></td><td>setBlock</td></tr><tr><td><code>addChatMessage</code></td><td>message</td></tr></tbody></table></div>
+        </article>
+
+        <article class="doc-section" id="share">
+          <span class="kicker"><b>05</b> / Sharing</span>
+          <h2>Sharing and safety</h2>
+          <p>Give people the jar. They choose <b>Mods → Open mods folder</b>, drop it in and launch.</p><p><b>Mods run with full access to your Mac.</b> Only install ones from people you trust.</p>
+        </article>
+
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="foot">
+    <div>
+      <a class="brand" href="/"><img src="assets/icon.png" width="28" height="28" alt=""><span>Silica</span></a>
+      <p>The Golden Age Minecraft launcher and Vulkan engine for Mac. A passion project, heavily AI-assisted.</p>
+    </div>
+    <div><h4>Silica</h4><ul><li><a href="/features">Features</a></li><li><a href="/mods">Mods</a></li><li><a href="/performance">Performance</a></li><li><a href="/roadmap">Roadmap</a></li><li><a href="/players">Players</a></li><li><a href="/docs">Docs</a></li><li><a href="/download">Download</a></li></ul></div>
+    <div><h4>Project</h4><ul><li><a href="https://github.com/undrwtrsprite/silica">Source</a></li><li><a href="https://github.com/undrwtrsprite/silica/releases">Releases</a></li><li><a href="https://github.com/undrwtrsprite/silica/issues">Issues</a></li><li><a href="https://github.com/undrwtrsprite/silica/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+    <div><h4>Legal</h4><ul><li><a href="/privacy">Privacy</a></li><li><a href="/terms">Terms</a></li><li><a href="https://github.com/undrwtrsprite/silica/blob/main/LICENSE">License (GPL-3.0)</a></li></ul></div>
+  </div>
+  <div class="legal"><span>Not affiliated with Mojang or Microsoft. Minecraft is a trademark of Mojang Synergies AB.</span><span>Silica ships no Mojang files.</span></div>
+</footer>
+<script src="site.js?v=7" defer></script>
+</body>
+</html>

@@ -58,6 +58,7 @@ public final class InventoryPlus {
 
     /** atStartCancelable of GuiContainer.keyTyped: true when the key was used here. */
     public static boolean key(GuiContainer g, char c, int key) {
+        if (!Mods.on("inventory")) return false;
         if (McCompat.isCreativeContainer(g)) return false;
         Minecraft mc = g.mc;
         boolean number = key >= 2 && key <= 10;
@@ -137,6 +138,7 @@ public final class InventoryPlus {
 
     /** atStart of GuiScreen.handleMouseInput: scroll over a slot. Down moves one item of the hovered stack to the other side, up pulls one of the same item from it. */
     public static void wheel(GuiScreen screen) {
+        if (!Mods.on("inventory")) return;
         if (!(screen instanceof GuiContainer g) || McCompat.isCreativeContainer(g)) return;
         int d = Mouse.getEventDWheel();
         if (d == 0 || !cursorEmpty(g)) return;
@@ -262,6 +264,7 @@ public final class InventoryPlus {
 
     /** Drawn after the container background so items, held stacks, and item tooltips render cleanly on top. */
     public static void drawSortButtons(GuiContainer g) {
+        if (!Mods.on("inventory")) return;
         if (McCompat.isCreativeContainer(g)) return;
         List<SortButton> list = buttonsFor(g);
         if (list.isEmpty()) return;
@@ -285,7 +288,19 @@ public final class InventoryPlus {
     }
 
     /** The sort button under the mouse, if the click is on one. */
+    /** The middle of the first Sort button in GUI pixels, for recording the mod's clip. */
+    static int[] sortButtonAt(GuiContainer g) {
+        SortButton b = buttonsFor(g).get(0);
+        return new int[]{b.xPosition + b.width / 2, b.yPosition + b.height / 2};
+    }
+
+    /** Presses every Sort button, for recording the mod's clip. */
+    static void sortAll(GuiContainer g) {
+        for (SortButton b : buttonsFor(g)) sort(g, b.group);
+    }
+
     static boolean sortClicked(GuiContainer g, int mx, int my) {
+        if (!Mods.on("inventory")) return false;
         if (McCompat.isCreativeContainer(g)) return false;
         List<SortButton> list = buttonsFor(g);
         for (int i = 0; i < list.size(); i++) {

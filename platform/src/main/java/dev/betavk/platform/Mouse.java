@@ -75,16 +75,24 @@ public final class Mouse {
 
     /** Movement since the last call, in pixels; dy is positive upwards. */
     public static int getDX() {
-        int v = dx;
+        float moved = dx * lookScale + restX;
         dx = 0;
-        return v;
+        int whole = (int) moved;
+        restX = moved - whole;
+        return whole;
     }
 
     public static int getDY() {
-        int v = dy;
+        float moved = dy * lookScale + restY;
         dy = 0;
-        return v;
+        int whole = (int) moved;
+        restY = moved - whole;
+        return whole;
     }
+
+    /** Sensitivity for a game that has none of its own (Alpha 1.0); 1 leaves the movement alone. */
+    public static float lookScale = 1.0F;
+    private static float restX, restY;
 
     /** After the cursor is captured, movement is ignored for this long: anything still in flight from before the capture must not turn the camera. */
     private static final long QUIET_NS = 80_000_000L;

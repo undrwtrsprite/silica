@@ -114,7 +114,16 @@ public final class Keyboard {
         repeatEvents = enable;
     }
 
+    private static boolean screenshotKey;
+
+    /** Once per frame, before it is shown. F2 counts as down only from here, so the game never asks for a frame that was not kept. */
+    static boolean latchScreenshotKey() {
+        screenshotKey = down[KEY_F2];
+        return screenshotKey;
+    }
+
     public static boolean isKeyDown(int key) {
+        if (key == KEY_F2) return screenshotKey;
         return key >= 0 && key < down.length && down[key];
     }
 

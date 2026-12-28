@@ -2,14 +2,17 @@ import AppKit
 import Combine
 import Foundation
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum Tab: String, CaseIterable, Identifiable {
-    case play = "Play", instances = "Instances", worlds = "Worlds", settings = "Settings", advanced = "Advanced"
+    case play = "Play", instances = "Instances", mods = "Mods", textures = "Textures", worlds = "Worlds", settings = "Settings", advanced = "Advanced"
     var id: String { rawValue }
     var symbol: String {
         switch self {
         case .play: return "play.fill"
         case .instances: return "square.stack.3d.up.fill"
+        case .mods: return "puzzlepiece.extension.fill"
+        case .textures: return "square.grid.3x3.fill"
         case .worlds: return "globe.europe.africa.fill"
         case .settings: return "slider.horizontal.3"
         case .advanced: return "waveform.path.ecg"
@@ -31,6 +34,9 @@ final class AppState: ObservableObject {
     @Published var wizardOpen = false
     @Published var whatsNewOpen = false
     @Published var worlds: [WorldInfo] = []
+    @Published var packs: [TexturePackInfo] = []
+    @Published var packInUse: String?
+    @Published var packBusy = false
     @Published var benchRuns: [BenchRun] = []
     @Published var benchStatus: String?
     @Published var benchProgress: Double = 0
@@ -45,7 +51,7 @@ final class AppState: ObservableObject {
     @Published private(set) var signingIn = false
 
     private let signIn = MicrosoftSignIn()
-    private let accountStore: AccountStore = KeychainAccountStore()
+    private let accountStore: AccountStore = AppPaths.isTestRun ? MemoryAccountStore() : KeychainAccountStore()
     /// The saved accounts, for the account picker, and which one is in use.
     @Published private(set) var accounts: [StoredAccount] = []
     @Published private(set) var activeAccountId: String?
@@ -63,6 +69,7 @@ final class AppState: ObservableObject {
     let instances = InstanceStore()
     let versions = VersionCatalog()
     private let telemetry = Telemetry()
+    private let discord = DiscordPresence()
     private var telemetryCancellables: Set<AnyCancellable> = []
     /// The jar the setup wizard imported last, so its final page can show the result.
     @Published var wizardJarID: String?
@@ -71,7 +78,7 @@ final class AppState: ObservableObject {
         settings = Settings.load()
         instances.syncLegacyJars(jars)
         let bootStageDir = hotfixes.resolvedStageDir(configured: settings.stageDir)
-        wizardOpen = !(install.baseReady && GameRunner.stageConfig(bootStageDir) != nil)
+        wizardOpen = !(install.baseReady && GameRunner.stageConfig(bootStageDir) != nil) || (AppPaths.isTestRun && settings.modsChosen != true)
         // "--whatsnew" shows the screen on demand, for checking it.
         if CommandLine.arguments.contains("--whatsnew")
             || WhatsNew.shouldShow(current: UpdateManager.currentVersionText, seen: UserDefaults.standard.string(forKey: WhatsNew.seenKey), freshInstall: wizardOpen) {
@@ -108,6 +115,13 @@ final class AppState: ObservableObject {
             self.telemetry.update(enabled: next.shareAnonymousCount != false, playing: self.runner.isRunning, backend: eff.backend.rawValue, gameVersion: gv)
             self.updates.setAutoCheckEnabled(next.checkForUpdates != false)
         }.store(in: &telemetryCancellables)
+        let quiet = CommandLine.arguments.contains("--snapshots") || CommandLine.arguments.contains("--selftest") || NSClassFromString("XCTestCase") != nil
+        if !quiet {
+            Publishers.CombineLatest3($settings, runner.$isRunning, instances.$instances).sink { [weak self] next, running, list in
+                let version = (list.first { $0.id == next.instanceID } ?? list.first { $0.isDefault })?.effectiveVersionID ?? "b1.7.3"
+                self?.discord.set(versionID: next.discordOn && !running ? version : nil)
+            }.store(in: &telemetryCancellables)
+        }
         instances.$instances.sink { [weak self] list in
             guard let self else { return }
             let inst = list.first(where: { $0.id == self.settings.instanceID })
@@ -136,6 +150,7 @@ final class AppState: ObservableObject {
         settings.instanceID = id
         settings.jarID = instances.instance(for: id).jarID
         refreshWorlds()
+        refreshPacks()
     }
 
     var stageReady: Bool { GameRunner.stageConfig(activeStageDir) != nil }
@@ -265,6 +280,62 @@ final class AppState: ObservableObject {
         if player?.expiresAt == expiry { player = nil }
     }
 
+    func refreshPacks() {
+        let dir = activeGameDir
+        Task.detached {
+            let list = TexturePacks.list(gameDir: dir)
+            let used = TexturePacks.inUse(gameDir: dir)
+            await MainActor.run { self.packs = list; self.packInUse = used }
+        }
+    }
+
+    func choosePacks() {
+        let panel = NSOpenPanel()
+        panel.message = "Choose texture or resource pack .zip files"
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [.zip]
+        if panel.runModal() == .OK { addPacks(panel.urls) }
+    }
+
+    /// Converts each zip into the layout the game reads and puts it in this instance's texturepacks folder.
+    func addPacks(_ sources: [URL]) {
+        guard !packBusy, !sources.isEmpty else { return }
+        guard let java = install.javaPath else { message = "Install Java first (Play → Set up)."; return }
+        guard install.baseReady, stageReady else { message = "Finish the setup on the Play tab first: converting needs the game's own pictures."; return }
+        let dir = activeGameDir, stage = activeStageDir
+        let own = AppPaths.resources(for: activeInstance.effectiveVersionID)
+        let resources = FileManager.default.fileExists(atPath: own.appendingPathComponent("terrain.png").path) ? own : AppPaths.resources
+        packBusy = true
+        Task.detached {
+            var done: [String] = [], problems: [String] = []
+            for source in sources {
+                do { done.append(try TexturePacks.add(source, gameDir: dir, java: java.path, stageDir: stage, resources: resources)) }
+                catch { problems.append("\(source.lastPathComponent): \(error.localizedDescription)") }
+            }
+            let summary = (done + problems).joined(separator: "\n")
+            await MainActor.run {
+                self.packBusy = false
+                self.message = summary
+                self.refreshPacks()
+            }
+        }
+    }
+
+    func usePack(_ name: String?) {
+        do { try TexturePacks.use(name, gameDir: activeGameDir) }
+        catch { message = error.localizedDescription }
+        refreshPacks()
+    }
+
+    func trash(_ pack: TexturePackInfo) {
+        do {
+            if packInUse == pack.name { try TexturePacks.use(nil, gameDir: activeGameDir) }
+            try FileManager.default.trashItem(at: pack.url, resultingItemURL: nil)
+        } catch { message = error.localizedDescription }
+        refreshPacks()
+    }
+
     func refreshWorlds() {
         let dir = activeGameDir
         Task.detached {
@@ -323,6 +394,35 @@ final class AppState: ObservableObject {
     func addJar(_ url: URL, select: Bool = true) {
         let name = url.deletingPathExtension().lastPathComponent
         createInstance(name: name, customJarURL: url, select: select)
+    }
+
+    /// Installs classic jar mods (the kind once copied into minecraft.jar by hand) on a copy of the player's own game, as a new instance.
+    func addClassicMods() {
+        let panel = NSOpenPanel()
+        panel.message = "Choose classic Beta 1.7.3 jar mods (.zip or .jar). Several are installed in name order, so put ModLoader first."
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [.zip, .init(filenameExtension: "jar")!]
+        guard panel.runModal() == .OK, !panel.urls.isEmpty, let java = install.javaPath else { return }
+        // ModLoader and ModLoaderMP have to go in before the mods that use them
+        let mods = panel.urls.sorted { a, b in
+            let x = a.lastPathComponent.lowercased(), y = b.lastPathComponent.lowercased()
+            return x.hasPrefix("modloader") == y.hasPrefix("modloader") ? x < y : x.hasPrefix("modloader")
+        }
+        let name = mods.filter { !$0.lastPathComponent.lowercased().hasPrefix("modloader") }.first?.deletingPathExtension().lastPathComponent ?? "Modded"
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true).appendingPathComponent("\(name).jar")
+        let prep = URL(fileURLWithPath: activeStageDir).appendingPathComponent("prep").path
+        let args = ["-cp", "\(prep)/*", "dev.betavk.mcprep.Merge", AppPaths.clientJar.path, out.path] + mods.map(\.path)
+        let javaPath = java.path
+        Task { [self] in
+            do {
+                AppPaths.ensure(out.deletingLastPathComponent())
+                try await Task.detached { try ProcessRunner.run(javaPath, args) }.value
+                createInstance(name: name, customJarURL: out)
+                message = "Added \(name). It is checked first, then shows under Instances."
+            } catch {
+                message = "Could not install that mod: \(error.localizedDescription)"
+            }
+        }
     }
 
     func chooseJarFile(select: Bool = true) {

@@ -28,7 +28,7 @@ public final class VideoScreen {
         }
         return list.toArray(new EnumOptions[0]);
     }
-    private static final int FOV = 301, FPS_CAP = 302, RENDER_DIST = 303, SHOW_FPS = 304, FULLSCREEN = 305, LOD_SETTINGS = 306, BETTER_GRASS = 307, CHUNK_ANIMATION = 308;
+    private static final int FOV = 301, FPS_CAP = 302, RENDER_DIST = 303, SHOW_FPS = 304, FULLSCREEN = 305, LOD_SETTINGS = 306, BETTER_GRASS = 307, CONNECTED = 308, CHUNK_ANIMATION = 309;
     private static final int MIN_CHUNKS = 2, MAX_CHUNKS = 32;
     private static int appliedChunks = -1;
 
@@ -71,8 +71,7 @@ public final class VideoScreen {
     private static String betterGrassLabel() {
         return switch (Opts.betterGrass) {
             case 1 -> "Better Grass: Fast";
-            case 2 -> "Better Grass: Fancy";
-            default -> "Better Grass: OFF";
+            default -> "Better Grass: Fancy";
         };
     }
 
@@ -110,13 +109,25 @@ public final class VideoScreen {
         n++;
         gs.controlList.add(new GuiButton(FULLSCREEN, slotX(gs, n), slotY(gs, n), 150, 20, fullscreenLabel(gs)));
         n++;
-        gs.controlList.add(new GuiButton(LOD_SETTINGS, slotX(gs, n), slotY(gs, n), 150, 20, lodBtnLabel()));
-        n++;
-        gs.controlList.add(new GuiButton(BETTER_GRASS, slotX(gs, n), slotY(gs, n), 150, 20, betterGrassLabel()));
-        n++;
-        gs.controlList.add(new GuiButton(CHUNK_ANIMATION, slotX(gs, n), slotY(gs, n), 150, 20, chunkAnimationLabel()));
-        n++;
-        gs.controlList.add(new GuiButton(200, gs.width / 2 - 100, gs.height / 6 - 6 + 24 * ((n + 1) >> 1) + 8, tr.translateKey("gui.done")));
+        if (Mods.on("lods")) {
+            gs.controlList.add(new GuiButton(LOD_SETTINGS, slotX(gs, n), slotY(gs, n), 150, 20, lodBtnLabel()));
+            n++;
+        }
+        if (Mods.on("bettergrass")) {
+            gs.controlList.add(new GuiButton(BETTER_GRASS, slotX(gs, n), slotY(gs, n), 150, 20, betterGrassLabel()));
+            n++;
+        }
+        if (Mods.on("chunkanimation")) {
+            gs.controlList.add(new GuiButton(CHUNK_ANIMATION, slotX(gs, n), slotY(gs, n), 150, 20, chunkAnimationLabel()));
+            n++;
+        }
+        if (ConnectedTextures.installed()) {
+            gs.controlList.add(new GuiButton(CONNECTED, slotX(gs, n), slotY(gs, n), 150, 20, ConnectedTextures.label()));
+            n++;
+        }
+        GuiButton done = new GuiButton(200, gs.width / 2 - 100, gs.height / 6 - 6 + 24 * ((n + 1) >> 1) + 8, tr.translateKey("gui.done"));
+        gs.controlList.add(done);
+        MenuLayout.video(gs.controlList, gs.width, gs.height);
     }
 
     private static int slotX(GuiVideoSettings gs, int n) {
@@ -140,10 +151,14 @@ public final class VideoScreen {
             case SHOW_FPS -> Opts.showFps = !Opts.showFps;
             case FULLSCREEN -> gs.mc.toggleFullscreen();
             case BETTER_GRASS -> {
-                Opts.betterGrass = (Opts.betterGrass + 1) % 3;
+                Opts.betterGrass = Opts.betterGrass == 1 ? 2 : 1;
                 if (gs.mc.theWorld != null && gs.mc.renderGlobal != null) gs.mc.renderGlobal.loadRenderers();
             }
             case CHUNK_ANIMATION -> Opts.chunkAnimation = !Opts.chunkAnimation;
+            case CONNECTED -> {
+                Opts.connectedTextures = !Opts.connectedTextures;
+                if (gs.mc.theWorld != null && gs.mc.renderGlobal != null) gs.mc.renderGlobal.loadRenderers();
+            }
             case LOD_SETTINGS -> {
                 gs.mc.displayGuiScreen(new LodOptionsScreen(gs, opts));
                 return;

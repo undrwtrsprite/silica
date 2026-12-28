@@ -49,6 +49,7 @@ public final class CommandSuggestions {
     }
 
     public static boolean key(GuiChat chat, char character, int key) {
+        if (!Mods.on("commands")) return false;
         if (key != TAB && key != UP && key != DOWN) {
             selections.remove(chat);
             recalls.remove(chat);
@@ -87,6 +88,7 @@ public final class CommandSuggestions {
     }
 
     public static void draw(GuiChat chat, int mouseX, int mouseY, float partialTicks) {
+        if (!Mods.on("commands")) return;
         if (recalls.containsKey(chat)) return;
         List<String> matches = matches(chat);
         if (matches.isEmpty()) return;

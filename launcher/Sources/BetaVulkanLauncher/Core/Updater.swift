@@ -167,6 +167,12 @@ final class UpdateManager: ObservableObject {
     }
     nonisolated static var currentVersionText: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev" }
 
+    /// Set on builds made on this machine (commit and time, written by build_app.sh); nil for a release.
+    nonisolated static var devBuild: String? {
+        if let stamp = Bundle.main.object(forInfoDictionaryKey: "SilicaDevBuild") as? String { return stamp }
+        return currentVersionText == "dev" ? "run from source" : nil
+    }
+
     var available: UpdateInfo? { if case .available(let u) = status { return u }; return nil }
     var isBusy: Bool {
         switch status { case .checking, .downloading, .verifying, .installing: return true; default: return false }
@@ -194,7 +200,7 @@ final class UpdateManager: ObservableObject {
     func startAutoCheck(enabled: Bool) {
         autoCheckEnabled = enabled
         let args = CommandLine.arguments
-        if args.contains("--snapshots") || args.contains("--selftest") { return }
+        if args.contains("--snapshots") || args.contains("--selftest") || AppPaths.isTestRun { return }
         guard autoCheckTask == nil else { return }
         autoCheckTask = Task { [weak self] in
             while !Task.isCancelled {

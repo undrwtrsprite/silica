@@ -5,7 +5,7 @@ import net.minecraft.src.GameSettings;
 import net.minecraft.src.GuiButton;
 import net.minecraft.src.GuiScreen;
 
-/** LOD settings submenu: toggle LODs completely on/off, extra chunks beyond Render Distance, and progressive near detail quality. */
+/** LOD settings submenu: distant terrain on or off, extra chunks beyond Render Distance, and progressive near detail quality. */
 public final class LodOptionsScreen extends GuiScreen {
     private static final int ENABLE = 340, CHUNKS = 341, QUALITY = 342;
     private static final int[] EXTRA_STEPS = {8, 16, 24, 32, 48, 64, 80, 96, 112, 128};
@@ -70,12 +70,10 @@ public final class LodOptionsScreen extends GuiScreen {
         if (b instanceof SliderButton) return;
         switch (b.id) {
             case ENABLE -> {
-                Opts.lodEnabled = !Opts.lodEnabled;
+                Opts.lodEnabled = Opts.lodSwitch = !Opts.lodEnabled;
                 b.displayString = enabledLabel();
                 syncEnabledState();
-                if (mc != null && mc.theWorld != null) {
-                    LodEngine.reset(mc.theWorld);
-                }
+                if (mc != null && mc.theWorld != null) LodEngine.reset(mc.theWorld);
             }
             case QUALITY -> {
                 Opts.lodQuality = (Opts.lodQuality + 1) % 3;

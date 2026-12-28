@@ -11,7 +11,7 @@ import net.minecraft.src.GuiScreen;
  */
 public final class LegacyVideoScreen extends GuiScreen {
     private static final int GRAPHICS = 10, ANAGLYPH = 11, BOBBING = 12;
-    private static final int FPS_CAP = 302, RENDER_DIST = 303, SHOW_FPS = 304, FULLSCREEN = 305, LOD_SETTINGS = 306, BETTER_GRASS = 307;
+    private static final int FPS_CAP = 302, RENDER_DIST = 303, SHOW_FPS = 304, FULLSCREEN = 305, LOD_SETTINGS = 306, BETTER_GRASS = 307, CONNECTED = 308, CHUNK_ANIMATION = 309;
     private static final int MIN_CHUNKS = 2, MAX_CHUNKS = 32;
 
     private final GuiScreen parent;
@@ -33,6 +33,10 @@ public final class LegacyVideoScreen extends GuiScreen {
 
     private static String showFpsLabel() {
         return "Show FPS: " + (Opts.showFps ? "ON" : "OFF");
+    }
+
+    private static String chunkAnimationLabel() {
+        return "Chunk Animation: " + (Opts.chunkAnimation ? "ON" : "OFF");
     }
 
     private static String betterGrassLabel() {
@@ -67,14 +71,24 @@ public final class LegacyVideoScreen extends GuiScreen {
         controlList.add(new GuiButton(ANAGLYPH, OptionsScreens.x(this, 0), OptionsScreens.y(this, 1), 150, 20, "3D Anaglyph: " + (opts.anaglyph ? "ON" : "OFF")));
         controlList.add(new GuiButton(BOBBING, OptionsScreens.x(this, 1), OptionsScreens.y(this, 1), 150, 20, "View Bobbing: " + (opts.viewBobbing ? "ON" : "OFF")));
         controlList.add(new SliderButton(FPS_CAP, OptionsScreens.x(this, 0), OptionsScreens.y(this, 2),
-                Opts.maxFps <= 0 ? 1.0F : Math.max(0.0F, Math.min(1.0F, (Opts.maxFps - 30) / 210.0F)),
-                v -> Opts.maxFps = v >= 0.985F ? 0 : Math.round((30 + v * 210.0F) / 5.0F) * 5,
+                Opts.maxFps <= 0 ? 1.0F : Math.max(0.0F, Math.min(1.0F, (Opts.maxFps - 30) / 220.0F)),
+                v -> {
+                    int idx = Math.round(v * 22.0F);
+                    Opts.maxFps = idx >= 22 ? 0 : 30 + 10 * idx;
+                },
                 LegacyVideoScreen::fpsLabel));
         controlList.add(new GuiButton(SHOW_FPS, OptionsScreens.x(this, 1), OptionsScreens.y(this, 2), 150, 20, showFpsLabel()));
-        controlList.add(new GuiButton(BETTER_GRASS, OptionsScreens.x(this, 0), OptionsScreens.y(this, 3), 150, 20, betterGrassLabel()));
+        if (Mods.on("bettergrass")) controlList.add(new GuiButton(BETTER_GRASS, OptionsScreens.x(this, 0), OptionsScreens.y(this, 3), 150, 20, betterGrassLabel()));
         controlList.add(new GuiButton(FULLSCREEN, OptionsScreens.x(this, 1), OptionsScreens.y(this, 3), 150, 20, "Fullscreen: " + (dev.betavk.platform.Display.isFullscreen() ? "ON" : "OFF")));
-        controlList.add(new GuiButton(LOD_SETTINGS, width / 2 - 100, OptionsScreens.y(this, 4), Opts.lodEnabled ? "LOD Settings..." : "LOD Settings (OFF)"));
-        controlList.add(new GuiButton(200, width / 2 - 100, height / 6 + 132, "Done"));
+        if (Mods.on("lods")) controlList.add(new GuiButton(LOD_SETTINGS, width / 2 - 100, OptionsScreens.y(this, ConnectedTextures.installed() ? 5 : 4), Opts.lodEnabled ? "LOD Settings..." : "LOD Settings (OFF)"));
+        if (ConnectedTextures.installed()) controlList.add(new GuiButton(CONNECTED, width / 2 - 100, OptionsScreens.y(this, 4), ConnectedTextures.label()));
+        if (Mods.on("chunkanimation")) controlList.add(new GuiButton(CHUNK_ANIMATION, 0, 0, 150, 20, chunkAnimationLabel()));
+        controlList.add(new GuiButton(200, width / 2 - 100, 0, "Done"));
+        for (Object o : controlList) {
+            GuiButton b = (GuiButton) o;
+            if (b.id == LOD_SETTINGS || b.id == CONNECTED) b.width = 150;   // half width, like everything beside it
+        }
+        MenuLayout.video(controlList, width, height);
     }
 
     @Override public void actionPerformed(GuiButton b) {
@@ -99,8 +113,17 @@ public final class LegacyVideoScreen extends GuiScreen {
                 b.displayString = showFpsLabel();
             }
             case BETTER_GRASS -> {
-                Opts.betterGrass = (Opts.betterGrass + 1) % 3;
+                Opts.betterGrass = Opts.betterGrass == 1 ? 2 : 1;
                 b.displayString = betterGrassLabel();
+                if (mc.renderGlobal != null) mc.renderGlobal.loadRenderers();
+            }
+            case CHUNK_ANIMATION -> {
+                Opts.chunkAnimation = !Opts.chunkAnimation;
+                b.displayString = chunkAnimationLabel();
+            }
+            case CONNECTED -> {
+                Opts.connectedTextures = !Opts.connectedTextures;
+                b.displayString = ConnectedTextures.label();
                 if (mc.renderGlobal != null) mc.renderGlobal.loadRenderers();
             }
             case FULLSCREEN -> {

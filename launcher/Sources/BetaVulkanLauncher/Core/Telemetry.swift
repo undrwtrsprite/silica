@@ -185,6 +185,7 @@ final class Telemetry {
     }
 
     private func ping() async {
+        guard !AppPaths.isTestRun else { return }
         var req = URLRequest(url: Self.endpoint)
         req.httpMethod = "POST"
         req.timeoutInterval = 8

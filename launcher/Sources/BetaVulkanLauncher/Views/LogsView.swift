@@ -14,40 +14,40 @@ struct LogsView: View {
 
     var body: some View {
         let shown = self.shown   // up to 5000 lines, refreshed ten times a second while the game runs: build the list once
-        return Card(title: "Game output") {
-            HStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    if CommandLine.arguments.contains("--snapshots") {
-                        Text("Filter logs").font(.system(size: 13)).foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    } else {
-                        TextField("Filter logs", text: $filter).textFieldStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .surface(radius: 10, fill: Theme.cardHigh)
-
-                Spacer(minLength: 8)
-
-                Toggle("Follow", isOn: $follow)
-                    .toggleStyle(SilicaToggleStyle())
-                    .fixedSize()
-
-                Button("Copy") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(runner.lines.joined(separator: "\n"), forType: .string)
-                }
-                .buttonStyle(SecondaryButtonStyle())
-                .disabled(runner.lines.isEmpty)
-
-                Button("Clear") { runner.clearLog() }
-                    .buttonStyle(SecondaryButtonStyle())
-                    .disabled(runner.isRunning || runner.lines.isEmpty)
-            }
-
+        return AdvancedColumns {
+            Text("Game output").font(.system(size: 15, weight: .semibold))
             if runner.isRunning { StatusDot(ok: true, text: "Game running") }
+            Toggle("Follow new lines", isOn: $follow)
+                .toggleStyle(SilicaToggleStyle())
+                .font(.system(size: 13))
+            FillTile(symbol: "doc.on.doc.fill", title: "Copy all", detail: "\(runner.lines.count) lines, ready to paste into a report.") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(runner.lines.joined(separator: "\n"), forType: .string)
+            }
+            .disabled(runner.lines.isEmpty)
+            FillTile(symbol: "trash.fill", title: "Clear", detail: "Empties the list. Nothing on disk is deleted.", tint: Theme.bad) {
+                runner.clearLog()
+            }
+            .disabled(runner.isRunning || runner.lines.isEmpty)
+        } panel: {
+            output(shown)
+        }
+    }
+
+    private func output(_ shown: [(Int, String)]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                if CommandLine.arguments.contains("--snapshots") {
+                    Text("Filter logs").font(.system(size: 13)).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    TextField("Filter logs", text: $filter).textFieldStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .surface(radius: 10, fill: Theme.cardHigh)
 
             ForEach(runner.hints) { h in
                 HStack(alignment: .top, spacing: 10) {
@@ -64,9 +64,11 @@ struct LogsView: View {
 
             if runner.lines.isEmpty {
                 ContentUnavailable(title: "Nothing yet", detail: "Output from the game appears here while it runs.", symbol: "text.alignleft")
+                    .frame(maxHeight: .infinity)
                     .surface(radius: 12, fill: Theme.cardHigh)
             } else if shown.isEmpty {
                 ContentUnavailable(title: "No matching lines", detail: "Try a different filter.", symbol: "magnifyingglass")
+                    .frame(maxHeight: .infinity)
                     .surface(radius: 12, fill: Theme.cardHigh)
             } else {
                 ScrollViewReader { proxy in
@@ -83,7 +85,7 @@ struct LogsView: View {
                         }
                         .padding(10)
                     }
-                    .frame(height: 350)
+                    .frame(minHeight: 350, maxHeight: .infinity)
                     .surface(radius: 12, fill: Theme.cardHigh)
                     .onChange(of: runner.lines.count) { _, _ in
                         if follow, let last = shown.last { proxy.scrollTo(last.0, anchor: .bottom) }
@@ -91,6 +93,9 @@ struct LogsView: View {
                 }
             }
         }
+        .padding(18)
+        .frame(maxWidth: .infinity, minHeight: 460, maxHeight: .infinity, alignment: .topLeading)
+        .surface()
     }
 
     private func color(for line: String) -> Color {

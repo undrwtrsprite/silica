@@ -11,6 +11,7 @@ public final class Beds {
 
     public static EnumStatus use(EntityPlayer player, int x, int y, int z) {
         EnumStatus result = player.sleepInBedAt(x, y, z);
+        if (!Mods.on("beds")) return result;
         // The block interaction has already checked reach. Sleeping has its own shorter range.
         if (result == EnumStatus.OK || result == EnumStatus.NOT_POSSIBLE_NOW || result == EnumStatus.TOO_FAR_AWAY) {
             ChunkCoordinates previous = player.getPlayerSpawnCoordinate();

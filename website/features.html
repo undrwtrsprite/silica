@@ -22,7 +22,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"></noscript>
-<link rel="stylesheet" href="silica.css?v=9">
+<link rel="stylesheet" href="silica.css?v=10">
 <script>document.documentElement.classList.add('js')</script>
 <script type="module">
   import { inject } from "https://cdn.jsdelivr.net/npm/@vercel/analytics@2.0.1/dist/index.mjs";
@@ -61,6 +61,7 @@
   <a class="brand" href="/"><img src="assets/icon.png" width="34" height="34" alt=""><span>Silica</span></a>
   <nav aria-label="Main">
     <a href="/features" aria-current="page">Features</a>
+    <a href="/mods">Mods</a>
     <a href="/performance">Performance</a>
     <a href="/roadmap">Roadmap</a>
     <a href="/players">Players</a>
@@ -70,7 +71,7 @@
   </nav>
   <div class="bar-actions">
     <a class="gh-link" href="https://github.com/undrwtrsprite/silica" aria-label="Silica on GitHub"><svg class="ico fill" aria-hidden="true"><use href="#i-gh"/></svg><span>GitHub</span></a>
-    <a class="btn primary sm" href="https://github.com/undrwtrsprite/silica/releases/download/v0.3.9/Silica-0.3.9.dmg" download>Download</a>
+    <a class="btn primary sm" href="https://github.com/undrwtrsprite/silica/releases/download/v0.4.0/Silica-0.4.0.dmg" download>Download</a>
   </div>
 </header>
 
@@ -84,53 +85,56 @@
     </div>
   </section>
 
-  <section class="block" id="sprout" aria-labelledby="sprout-title" style="padding-top:clamp(40px,6vw,80px)">
+  <section class="block" id="toybox" aria-labelledby="toybox-title" style="padding-top:clamp(40px,6vw,80px)">
     <div class="inner">
-      <div class="split-head"><div><span class="kicker"><b>New in 0.3.9</b></span><h2 id="sprout-title">The Little Sprout Update.</h2><p class="sect-sub">Out now. Silica offers the update by itself.</p></div></div>
+      <div class="split-head"><div><span class="kicker"><b>New in 0.4.0</b></span><h2 id="toybox-title">The Toybox Update.</h2><p class="sect-sub">Out now. Silica offers the update by itself.</p></div></div>
     </div>
     <div class="inner rows" style="margin-top:clamp(36px,5vw,64px)">
       <div class="row">
         <div class="stage left" data-stage>
           <div class="rig">
-            <div class="shot back"><img src="assets/shot-sprout.jpg" width="1280" height="720" alt="" loading="lazy"></div>
-            <div class="shot front" data-chunks><video autoplay muted loop playsinline preload="metadata" poster="assets/poster-sprout.jpg" src="assets/sprout.mp4" width="1280" height="720" aria-label="New chunks rising into place in Beta 1.7.3, spreading outward from the player"></video></div>
+            <div class="shot back"><img src="assets/shot-toybox-banner.jpg" width="1280" height="442" alt="" loading="lazy"></div>
+            <div class="shot front" data-chunks><img src="assets/shot-toybox-mods.jpg" width="1280" height="972" alt="The launcher's Mods page, with each extra on a switch" loading="lazy"></div>
           </div>
         </div>
         <div>
-          <span class="kicker"><b>New</b> / Chunk Animation</span>
-          <h3>Chunks that sprout.</h3>
-          <p class="sub">New chunks rise out of the ground as they load.</p>
-          <ul class="points"><li>Off by default: Video Settings, Chunk Animation</li><li>Ground close to you never moves</li></ul>
+          <span class="kicker"><b>New</b> / Mods</span>
+          <h3>Pick your own extras.</h3>
+          <p class="sub">Distant terrain, better grass, connected textures and more, each with its own switch.</p>
+          <ul class="points"><li>Chosen during setup or on the Mods page</li><li>Changes apply the next time you launch</li><li>A mod API for your own, and classic Beta 1.7.3 jar mods (experimental)</li></ul>
         </div>
       </div>
       <div class="row flip">
         <div class="stage right" data-stage>
           <div class="rig">
-            <div class="shot back"><img src="assets/shot-lod-v039.jpg" width="1280" height="720" alt="" loading="lazy"></div>
-            <div class="shot front" data-chunks><video autoplay muted loop playsinline preload="metadata" poster="assets/shot-lod-v039.jpg" src="assets/lod-flyback.mp4" width="1280" height="720" aria-label="Flying out over distant terrain and straight back, with no holes in the ground"></video></div>
+            <div class="shot back"><img src="assets/shot-toybox-banner.jpg" width="1280" height="442" alt="" loading="lazy"></div>
+            <div class="shot front" data-chunks><img src="assets/shot-toybox-minimap.jpg" width="854" height="480" alt="A minimap in the corner and a waypoint marker in the world" loading="lazy"></div>
           </div>
         </div>
         <div>
-          <span class="kicker"><b>New</b> / Distant terrain</span>
-          <h3>Fly back. No holes.</h3>
-          <p class="sub">Terrain you have seen stays put while the real chunks load, and the two fade into each other.</p>
-          <ul class="points"><li>Trees, lakes, ores and caves come from the game's own world generation</li><li>Snow is right the first time</li><li>Alpha stutters far less while generating chunks</li></ul>
+          <span class="kicker"><b>New</b> / Minimap</span>
+          <h3>Never lose your house.</h3>
+          <p class="sub">A map in the corner, and waypoints you can see from far away.</p>
+          <ul class="points"><li>B saves a waypoint, N lists them</li><li>Works on every supported version</li></ul>
         </div>
       </div>
       <div class="row">
         <div class="stage left" data-stage>
           <div class="rig">
-            <div class="shot back"><img src="assets/shot-sprout-island.jpg" width="1280" height="440" alt="" loading="lazy"></div>
-            <div class="shot front" data-chunks><video autoplay muted loop playsinline preload="metadata" poster="assets/poster-whats-new.jpg" src="assets/whats-new.mp4" width="1280" height="440" aria-label="The launcher's What's New animation: a seed lands, an island sprouts and a blossom tree grows"></video></div>
+            <div class="shot back"><img src="assets/shot-toybox-minimap.jpg" width="854" height="480" alt="" loading="lazy"></div>
+            <div class="shot front" data-chunks><img src="assets/shot-toybox-textures.jpg" width="1280" height="829" alt="The launcher's Textures page listing installed texture packs" loading="lazy"></div>
           </div>
         </div>
         <div>
-          <span class="kicker"><b>New</b> / Launcher</span>
-          <h3>What's new, growing.</h3>
-          <p class="sub">After updating, the launcher plants a seed and shows you what changed.</p>
-          <ul class="points"><li>Shows once after an update</li><li>Click the island to plant it again</li></ul>
+          <span class="kicker"><b>New</b> / Texture packs</span>
+          <h3>Old packs and new ones.</h3>
+          <p class="sub">Drop in a .zip and Silica turns it into one the game can read.</p>
+          <ul class="points"><li>Higher-resolution textures at full size</li><li>MCPatcher and OptiFine extras, including connected textures</li><li>Your original file is left as it is</li></ul>
         </div>
       </div>
+    </div>
+    <div class="inner" style="margin-top:clamp(36px,5vw,64px)">
+      <p class="sect-sub">Also in 0.4.0: around 30% more frames with distant terrain on, no more flickering light on Alpha, and older versions that save and generate chunks in the background like Beta 1.7.3.</p>
     </div>
   </section>
 
@@ -198,7 +202,7 @@
 
   <section class="block" aria-labelledby="cmp-title" style="padding-top:0">
     <div class="inner">
-      <div class="split-head"><div><span class="kicker"><b>05</b> / Side by side</span><h2 id="cmp-title">Silica vs original Beta 1.7.3</h2><p class="sect-sub">Same Beta 1.7.3 worlds, minus the limits. Your original jar is never touched. Note: because Silica modifies the game engine so heavily, third-party mods are not supported outside of our own upcoming mod API.</p></div></div>
+      <div class="split-head"><div><span class="kicker"><b>05</b> / Side by side</span><h2 id="cmp-title">Silica vs original Beta 1.7.3</h2><p class="sect-sub">Same Beta 1.7.3 worlds, minus the limits. Your original jar is never touched. Note: because Silica modifies the game engine so heavily, mods made for other loaders are not supported. Mods use Silica's own mod API, and classic Beta 1.7.3 jar mods are experimental.</p></div></div>
       <div class="tablewrap card" data-r>
         <table class="compare">
           <thead><tr><th scope="col"><span class="sr">Feature</span></th><th scope="col">Original</th><th scope="col">Silica</th></tr></thead>
@@ -224,12 +228,12 @@
   <section class="closer" aria-labelledby="closer-title">
     <h2 id="closer-title" data-r>Try it on your worlds.</h2>
     <div class="cta">
-      <a class="btn primary lg" href="https://github.com/undrwtrsprite/silica/releases/download/v0.3.9/Silica-0.3.9.dmg" download><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg>Download for Mac</a>
+      <a class="btn primary lg" href="https://github.com/undrwtrsprite/silica/releases/download/v0.4.0/Silica-0.4.0.dmg" download><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg>Download for Mac</a>
       <a class="btn secondary lg" href="https://github.com/undrwtrsprite/silica"><svg class="ico fill" aria-hidden="true"><use href="#i-gh"/></svg>View on GitHub</a>
     </div>
     <ul class="meta">
-        <li><svg class="ico" aria-hidden="true"><use href="#i-tag"/></svg>v0.3.9</li>
-        <li><svg class="ico" aria-hidden="true"><use href="#i-file"/></svg>17 MB</li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-tag"/></svg>v0.4.0</li>
+        <li><svg class="ico" aria-hidden="true"><use href="#i-file"/></svg>28 MB</li>
         <li><svg class="ico" aria-hidden="true"><use href="#i-laptop"/></svg>macOS 14+</li>
         <li><svg class="ico" aria-hidden="true"><use href="#i-chip"/></svg>Apple Silicon</li>
       </ul>
@@ -244,7 +248,7 @@
       <a class="brand" href="/"><img src="assets/icon.png" width="28" height="28" alt=""><span>Silica</span></a>
       <p>The Golden Age Minecraft launcher and Vulkan engine for Mac. A passion project, heavily AI-assisted.</p>
     </div>
-    <div><h4>Silica</h4><ul><li><a href="/features">Features</a></li><li><a href="/performance">Performance</a></li><li><a href="/roadmap">Roadmap</a></li><li><a href="/players">Players</a></li><li><a href="/docs">Docs</a></li><li><a href="/download">Download</a></li></ul></div>
+    <div><h4>Silica</h4><ul><li><a href="/features">Features</a></li><li><a href="/mods">Mods</a></li><li><a href="/performance">Performance</a></li><li><a href="/roadmap">Roadmap</a></li><li><a href="/players">Players</a></li><li><a href="/docs">Docs</a></li><li><a href="/download">Download</a></li></ul></div>
     <div><h4>Project</h4><ul><li><a href="https://github.com/undrwtrsprite/silica">Source</a></li><li><a href="https://github.com/undrwtrsprite/silica/releases">Releases</a></li><li><a href="https://github.com/undrwtrsprite/silica/issues">Issues</a></li><li><a href="https://github.com/undrwtrsprite/silica/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
     <div><h4>Legal</h4><ul><li><a href="/privacy">Privacy</a></li><li><a href="/terms">Terms</a></li><li><a href="https://github.com/undrwtrsprite/silica/blob/main/LICENSE">License (GPL-3.0)</a></li></ul></div>
   </div>

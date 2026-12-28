@@ -26,6 +26,14 @@ public final class AudioScreen extends GuiScreen {
         return "Continuous Music: " + (Opts.continuousMusic ? "On" : "Off");
     }
 
+    private boolean on(int option) {
+        return !McCompat.legacyOptionString(options, option).endsWith("OFF");
+    }
+
+    private void switchTo(int option, boolean wanted) {
+        if (on(option) != wanted) McCompat.legacySetOptionValue(options, option, 1);
+    }
+
     private static void refresh() {
         var ss = dev.betavk.audio.AlSoundSystem.active;
         if (ss != null) ss.refreshVolumes();
@@ -43,8 +51,17 @@ public final class AudioScreen extends GuiScreen {
         } else if (McCompat.hasField(GameSettings.class, "musicVolume")) {
             LegacyVolumeSliders.addSliders(this, options);
         } else {
-            controlList.add(new GuiButton(324, OptionsScreens.x(this, 1), OptionsScreens.y(this, 0), 150, 20, McCompat.legacyOptionString(options, 0)));
-            controlList.add(new GuiButton(325, OptionsScreens.x(this, 0), OptionsScreens.y(this, 1), 150, 20, McCompat.legacyOptionString(options, 1)));
+            // Alpha 1.0 only switches these on and off: the same sliders as everywhere else, with 0% meaning off.
+            controlList.add(new SliderButton(326, OptionsScreens.x(this, 1), OptionsScreens.y(this, 0), on(0) ? Opts.legacyMusic : 0.0F, v -> {
+                Opts.legacyMusic = v;
+                switchTo(0, v > 0.0F);
+                refresh();
+            }, () -> pct("Music", on(0) ? Opts.legacyMusic : 0.0F)));
+            controlList.add(new SliderButton(327, OptionsScreens.x(this, 0), OptionsScreens.y(this, 1), on(1) ? Opts.legacySound : 0.0F, v -> {
+                Opts.legacySound = v;
+                switchTo(1, v > 0.0F);
+                refresh();
+            }, () -> pct("Sound", on(1) ? Opts.legacySound : 0.0F)));
         }
         controlList.add(new SliderButton(321, OptionsScreens.x(this, 1), OptionsScreens.y(this, 1), Opts.ambient, v -> {
             Opts.ambient = v;
@@ -61,13 +78,6 @@ public final class AudioScreen extends GuiScreen {
 
     @Override public void actionPerformed(GuiButton b) {
         if (!b.enabled) return;
-        if (b.id == 324 || b.id == 325) {
-            int opt = b.id - 324;
-            McCompat.legacySetOptionValue(options, opt, 1);
-            b.displayString = McCompat.legacyOptionString(options, opt);
-            options.saveOptions();
-            return;
-        }
         if (b.id == CONTINUOUS_MUSIC) {
             Opts.continuousMusic = !Opts.continuousMusic;
             b.displayString = continuousMusicLabel();
@@ -91,7 +101,7 @@ public final class AudioScreen extends GuiScreen {
 
     @Override public void drawScreen(int mx, int my, float partial) {
         drawDefaultBackground();
-        drawCenteredString(fontRenderer, "Music & Sounds", width / 2, 20, 0xFFFFFF);
+        drawCenteredString(fontRenderer, "Music and Sounds", width / 2, 20, 0xFFFFFF);
         super.drawScreen(mx, my, partial);
     }
 

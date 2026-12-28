@@ -34,6 +34,13 @@ public final class Controls {
         if (McCompat.HAS_ENUM_OPTIONS) {
             BetaControls.add(controls, options, row);
         } else {
+            if (!HAS_MOUSE_SENSITIVITY) {   // Alpha 1.0 has no sensitivity of its own: ours scales the mouse
+                controls.controlList.add(new SliderButton(SENSITIVITY, OptionsScreens.x(controls, 0), OptionsScreens.y(controls, row), Opts.sensitivity,
+                        v -> {
+                            Opts.sensitivity = v;
+                            applySensitivity();
+                        }, () -> "Sensitivity: " + Math.round(OptionsScreens.sensitivity(Opts.sensitivity) * 100.0F) + "%"));
+            }
             if (HAS_MOUSE_SENSITIVITY) {
                 float cur = legacySensitivity(options);
                 controls.controlList.add(new SliderButton(SENSITIVITY, OptionsScreens.x(controls, 0), OptionsScreens.y(controls, row), cur,
@@ -42,6 +49,22 @@ public final class Controls {
             controls.controlList.add(new GuiButton(INVERT_MOUSE, OptionsScreens.x(controls, 1), OptionsScreens.y(controls, row),
                     150, 20, "Invert Mouse: " + (options.invertMouse ? "ON" : "OFF")));
         }
+        if (McCompat.HAS_ENUM_OPTIONS) {
+            placeNewer(controls, bindings, row);
+            return;
+        }
+        if (Keys.HAS_SNEAK) controls.controlList.add(new GuiButton(SNEAK_MODE, 0, 0, 150, 20, sneakLabel()));
+        MenuLayout.controls(controls.controlList, controls.width, controls.height);
+    }
+
+    /** The mouse is scaled here only where the game has no sensitivity setting of its own. */
+    static void applySensitivity() {
+        if (!HAS_MOUSE_SENSITIVITY) dev.betavk.platform.Mouse.lookScale = OptionsScreens.sensitivity(Opts.sensitivity);
+    }
+
+    /** The newer screen draws each key's name beside its button, so its buttons stay where the game put them. */
+    @SuppressWarnings("unchecked")
+    private static void placeNewer(GuiControls controls, int bindings, int row) {
         boolean putSneakWithDone = Keys.HAS_SNEAK && bindings % 2 == 0;
         if (Keys.HAS_SNEAK && bindings % 2 != 0) {
             controls.controlList.add(new GuiButton(SNEAK_MODE, OptionsScreens.x(controls, 1), OptionsScreens.y(controls, row - 1),

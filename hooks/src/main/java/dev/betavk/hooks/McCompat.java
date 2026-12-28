@@ -729,8 +729,19 @@ public final class McCompat {
 
     public static boolean isNether(World world) {
         if (world == null || !HAS_WORLD_PROVIDER) return false;
-        return Nether.check(world);
+        NetherAnswer last = netherAnswer;
+        Object provider = world.worldProvider;
+        if (last != null && last.provider == provider) return last.nether;
+        boolean nether = Nether.check(world);
+        netherAnswer = new NetherAnswer(provider, nether);
+        return nether;
     }
+
+    /** A dimension never changes what it is, and this is asked many times a frame: reading it by reflection each time was 16% of the main thread. */
+    private record NetherAnswer(Object provider, boolean nether) {
+    }
+
+    private static volatile NetherAnswer netherAnswer;
 
     private static final class Nether {
         /** Which field says so differs between versions. Looked up once per provider class: this is asked for every column of every new chunk. */
@@ -827,7 +838,24 @@ public final class McCompat {
     public static java.io.File saveDirectory(World world) {
         if (world == null) return null;
         if (HAS_WORLD_INFO) return SaveDir.get(world);
-        try { return (java.io.File) World.class.getField("saveDirectory").get(world); } catch (Throwable ignored) { return null; }
+        return LegacySaveDir.get(world);
+    }
+
+    /** Before Beta 1.3 the world keeps its folder, and the saves folder above it, in two fields whose names differ by version. */
+    private static final class LegacySaveDir {
+        private static final java.lang.reflect.Field[] FILES = java.util.Arrays.stream(World.class.getFields())
+                .filter(f -> f.getType() == java.io.File.class && !java.lang.reflect.Modifier.isStatic(f.getModifiers())).toArray(java.lang.reflect.Field[]::new);
+
+        static java.io.File get(World w) {
+            java.util.List<java.io.File> dirs = new java.util.ArrayList<>(2);
+            try {
+                for (java.lang.reflect.Field f : FILES) if (f.get(w) instanceof java.io.File dir) dirs.add(dir);
+            } catch (IllegalAccessException e) {
+                return null;
+            }
+            for (java.io.File dir : dirs) if (dirs.contains(dir.getParentFile())) return dir;   // the world's folder is the one inside the other
+            return dirs.size() == 1 ? dirs.get(0) : null;
+        }
     }
 
     private static final class SaveDir {

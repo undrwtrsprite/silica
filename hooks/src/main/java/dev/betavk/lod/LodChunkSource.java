@@ -71,7 +71,7 @@ public final class LodChunkSource {
     private static final int MAX_CHUNK_HASHES = 8192;
 
     private static long key(int cx, int cz) {
-        return ((long) cx << 32) | (cz & 0xFFFFFFFFL);
+        return LodEngine.mix(((long) cx << 32) | (cz & 0xFFFFFFFFL));
     }
 
     static File saveDirectory() {
@@ -162,6 +162,12 @@ public final class LodChunkSource {
         }
         File dir = saveDir;
         if (dir == null) return false;
+        if (CHUNK_FILES) {
+            for (int dx = 0; dx < span; dx++) {
+                for (int dz = 0; dz < span; dz++) if (chunkFile(dir, cx0 + dx, cz0 + dz).isFile()) return true;
+            }
+            return false;
+        }
         File regDir = new File(dir, "region");
         if (!regDir.isDirectory()) return false;
         int rx0 = cx0 >> 5, rx1 = (cx0 + span - 1) >> 5;
@@ -210,8 +216,57 @@ public final class LodChunkSource {
         return snap;
     }
 
+    /** Test: the blocks distant terrain would read from this world's save for a chunk, or null. */
+    public static byte[] testSavedBlocks(File dir, int cx, int cz) {
+        ChunkSnap s = readRegion(dir, cx, cz);
+        return s == null ? null : s.blocks;
+    }
+
+    private static ChunkSnap snapOf(NBTTagCompound root, int cx, int cz) {
+        if (root == null || !root.hasKey("Level")) return null;
+        NBTTagCompound level = root.getCompoundTag("Level");
+        if (!level.hasKey("Blocks")) return null;
+        byte[] blocks = level.getByteArray("Blocks");
+        if (blocks == null || blocks.length != 32768) return null;
+        byte[] data = level.getByteArray("Data");
+        byte[] sky = level.getByteArray("SkyLight");
+        byte[] blk = level.getByteArray("BlockLight");
+        if (data == null || data.length != 16384) data = new byte[16384];
+        if (sky == null || sky.length != 16384) sky = new byte[16384];
+        if (blk == null || blk.length != 16384) blk = new byte[16384];
+        chunkHashes.putIfAbsent(key(cx, cz), blockDataHash(blocks, data));
+        ChunkSnap read = new ChunkSnap(blocks, data, sky, blk);
+        read.bare = !level.getBoolean("TerrainPopulated");
+        return read;
+    }
+
+    /** Alpha 1.0 to Beta 1.2: the world keeps a file per chunk, two folders deep, its names in base 36. */
+    private static final boolean CHUNK_FILES = !dev.betavk.hooks.McCompat.hasClass("net/minecraft/src/McRegionChunkLoader");
+
+    private static File chunkFile(File dir, int cx, int cz) {
+        return new File(dir, Integer.toString(cx & 63, 36) + "/" + Integer.toString(cz & 63, 36) + "/c." + Integer.toString(cx, 36) + "." + Integer.toString(cz, 36) + ".dat");
+    }
+
+    private static ChunkSnap readChunkFile(File dir, int cx, int cz) {
+        File file = chunkFile(dir, cx, cz);
+        if (!file.isFile()) return null;
+        try (java.io.InputStream in = new java.io.FileInputStream(file)) {
+            return snapOf((NBTTagCompound) Reader.READ.invoke(null, in), cx, cz);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /** The game's own "gzipped stream to tag", whatever this version calls it. */
+    private static final class Reader {
+        static final java.lang.reflect.Method READ = Arrays.stream(CompressedStreamTools.class.getMethods())
+                .filter(m -> java.lang.reflect.Modifier.isStatic(m.getModifiers()) && m.getReturnType() == NBTTagCompound.class
+                        && Arrays.equals(m.getParameterTypes(), new Class<?>[]{java.io.InputStream.class})).findFirst().orElseThrow();
+    }
+
     private static ChunkSnap readRegion(File dir, int cx, int cz) {
         if (dir == null) return null;
+        if (CHUNK_FILES) return readChunkFile(dir, cx, cz);
         File reg = new File(new File(dir, "region"), "r." + (cx >> 5) + "." + (cz >> 5) + ".mcr");
         if (!reg.isFile()) return null;
         try {
@@ -225,21 +280,7 @@ public final class LodChunkSource {
                     in.close();
                 }
             }
-            if (root == null || !root.hasKey("Level")) return null;
-            NBTTagCompound level = root.getCompoundTag("Level");
-            if (!level.hasKey("Blocks")) return null;
-            byte[] blocks = level.getByteArray("Blocks");
-            if (blocks == null || blocks.length != 32768) return null;
-            byte[] data = level.getByteArray("Data");
-            byte[] sky = level.getByteArray("SkyLight");
-            byte[] blk = level.getByteArray("BlockLight");
-            if (data == null || data.length != 16384) data = new byte[16384];
-            if (sky == null || sky.length != 16384) sky = new byte[16384];
-            if (blk == null || blk.length != 16384) blk = new byte[16384];
-            chunkHashes.putIfAbsent(key(cx, cz), blockDataHash(blocks, data));
-            ChunkSnap read = new ChunkSnap(blocks, data, sky, blk);
-            read.bare = !level.getBoolean("TerrainPopulated");
-            return read;
+            return snapOf(root, cx, cz);
         } catch (Throwable ignored) {
             return null;
         }
@@ -367,6 +408,7 @@ public final class LodChunkSource {
             BiomeSupport.fillClimate(wg, snap);
         } else {
             LegacyGen.generateAndReplace(p, cx, cz, blocks);
+            if (wg.caves) LegacyGen.carve(p, wg.genWorld, cx, cz, blocks);
         }
         GenCache.putBlocks(kept, blocks);
     }
@@ -531,6 +573,13 @@ public final class LodChunkSource {
         }
     }
 
+    /** Alpha 1.0 and 1.1: the ground, surface and caves of a chunk, as the game's own generator leaves them before lighting. */
+    public static void legacyTerrain(ChunkProviderGenerate p, GenWorld genWorld, int cx, int cz, byte[] blocks) {
+        p.rand.setSeed((long) cx * 341873128712L + (long) cz * 132897987541L);
+        LegacyGen.generateAndReplace(p, cx, cz, blocks);
+        LegacyGen.carve(p, genWorld, cx, cz, blocks);
+    }
+
     private static final class LegacyGen {
         private static final java.lang.invoke.MethodHandle GEN;
         private static final java.lang.invoke.MethodHandle REPL;
@@ -548,6 +597,41 @@ public final class LodChunkSource {
             } catch (Throwable ignored) {}
             GEN = g;
             REPL = r;
+        }
+
+        // Caves: Alpha 1.0 digs them in a method of the generator, Alpha 1.1 in a cave generator it keeps in a field.
+        private static final java.lang.reflect.Method DIG = method(ChunkProviderGenerate.class, "c", int.class, int.class, byte[].class);
+        private static final java.lang.reflect.Field CAVES = caveField();
+        private static final java.lang.reflect.Method CARVE = CAVES == null ? null
+                : method(CAVES.getType(), "generate", ChunkProviderGenerate.class, World.class, int.class, int.class, byte[].class);
+
+        private static java.lang.reflect.Method method(Class<?> owner, String name, Class<?>... types) {
+            try {
+                var m = owner.getDeclaredMethod(name, types);
+                m.setAccessible(true);
+                return m;
+            } catch (NoSuchMethodException | NoClassDefFoundError e) {
+                return null;
+            }
+        }
+
+        private static java.lang.reflect.Field caveField() {
+            try {
+                var f = ChunkProviderGenerate.class.getDeclaredField("caveGenerator");
+                f.setAccessible(true);
+                return f;
+            } catch (NoSuchFieldException e) {
+                return null;
+            }
+        }
+
+        static void carve(ChunkProviderGenerate provider, GenWorld genWorld, int cx, int cz, byte[] blocks) {
+            try {
+                if (CARVE != null) CARVE.invoke(CAVES.get(provider), provider, genWorld, cx, cz, blocks);
+                else if (DIG != null) DIG.invoke(provider, cx, cz, blocks);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("caves for a stand-in", e);
+            }
         }
 
         static void generateAndReplace(ChunkProviderGenerate p, int cx, int cz, byte[] blocks) {

@@ -45,7 +45,7 @@ final class InstallManager: ObservableObject {
         [
             StepInfo(id: "jdk", title: "Java for Apple Silicon", detail: "A native Java 21 runtime, kept inside Silica's folder.", symbol: "cup.and.saucer.fill", state: jdk),
             StepInfo(id: "client", title: "Minecraft Beta 1.7.3", detail: clientSource == .mojang ? "Downloaded from Mojang's servers and verified." : "Your own copy, checked against Mojang's checksum.", symbol: "shippingbox.fill", state: client),
-            StepInfo(id: "prepare", title: "Patch the game", detail: "Silica's improvements are applied to your copy on this Mac. Nothing is shared.", symbol: "wand.and.stars", state: prepared),
+            StepInfo(id: "prepare", title: "Patch the game", detail: "Silica's changes are applied to your copy, on this Mac only.", symbol: "wand.and.stars", state: prepared),
             StepInfo(id: "assets", title: "Sounds and music", detail: "Downloaded from Mojang's servers and verified.", symbol: "speaker.wave.2.fill", state: assets),
         ]
     }

@@ -10,6 +10,8 @@ enum AppPaths {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return base.appendingPathComponent("BetaVulkan", isDirectory: true)
     }()
+    /// Set by launcher/test_setup.sh: a throwaway copy that keeps sign-ins in memory only and stays off the update and player-count servers.
+    static let isTestRun = ProcessInfo.processInfo.environment["SILICA_TEST_RUN"] == "1"
     static var jdk: URL { support.appendingPathComponent("jdk", isDirectory: true) }
     static var clientJar: URL { clientJar(for: "b1.7.3") }
     /// Your own jar, remapped to readable names by our prepare tool (derived from Mojang's jar, so it stays on this machine).

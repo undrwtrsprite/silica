@@ -238,7 +238,7 @@ public final class Hooks {
         } else {
             float shade = side <= 3 ? 0.8F : 0.6F;
             float br = b.getBlockBrightness(rb.blockAccess, bx + dx, by, bz + dz) * shade;
-            Tessellator.instance.setColorOpaque_F(cr * br, cg * br, cb * br);
+            TessHooks.instance().setColorOpaque_F(cr * br, cg * br, cb * br);   // this runs on mesh workers too
             drawSideFace(rb, side, b, x, y, z, 0);
         }
         return true;

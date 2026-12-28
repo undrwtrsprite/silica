@@ -220,7 +220,15 @@ public final class VulkanRenderer implements Renderer {
         if (VkCore.STATS) Runtime.getRuntime().addShutdownHook(new Thread(core::printStats));
         Runtime.getRuntime().addShutdownHook(new Thread(this::savePipelineCache));
         Display.presentHook = this::present;
-        Display.frameGrabber = this::readRgb;
+        Display.frameGrabber = new Display.FrameGrabber() {
+            @Override public void readRgb(int w, int h, ByteBuffer out) {
+                VulkanRenderer.this.readRgb(w, h, out);
+            }
+
+            @Override public void keepFrame() {
+                VulkanRenderer.this.keepFrame();
+            }
+        };
         System.out.println("[betavk] Vulkan backend: " + core.deviceName + " via MoltenVK, " + core.width + "x" + core.height + ", frames in flight " + VkCore.FRAMES);
     }
 
@@ -1146,7 +1154,10 @@ public final class VulkanRenderer implements Renderer {
         drawBuffer(vertexRing[slot].buffer, off, mode, count, flags);
     }
 
+    /** First use of a slot's rings in a frame. The GPU may still be reading what this slot held two frames ago, so wait for it before anything is
+     *  written over it: without this, clouds, shading and textures came out wrong for single frames, mostly while a world was loading. */
     private void resetRings(int slot) {
+        core.slotAcquire();
         ringStamp[slot] = core.frameCounter;
         uboOff[slot] = vertexOff[slot] = stagingOff[slot] = indirectOff[slot] = 0;
     }
@@ -1589,14 +1600,16 @@ public final class VulkanRenderer implements Renderer {
         if (level != 0) return;   // mip levels are generated on the GPU
         Tex t = textures.computeIfAbsent(boundTex, k -> new Tex());
         curTex = t;
-        if (t.mipsDirty) {
+        // Animated tiles already recorded this frame run after an immediate upload and would land on the new picture: queue it behind them.
+        boolean behind = t.mipsDirty && t.w == w && t.h == h && (long) w * h * 4 <= STAGING_RING / 2;
+        if (t.mipsDirty && !behind) {
             t.mipsDirty = false;
             pendingMips.remove(t);
         }
         if (t.image != 0 && (t.w != w || t.h != h)) destroyTex(t);
         if (t.image == 0) createImage(t, w, h);
         ByteBuffer px = rgba(data, w, h);
-        upload(t, 0, 0, w, h, px, true);
+        upload(t, 0, 0, w, h, px, !behind);
     }
 
     private void texSubImage(int level, int x, int y, int w, int h, Buffer data) {
@@ -1754,14 +1767,32 @@ public final class VulkanRenderer implements Renderer {
         }
     }
 
-    /** Frame grab for the screenshot hook: RGB, tightly packed, bottom row first (GL's convention). */
-    private void readRgb(int w, int h, ByteBuffer out) {
-        flushPendingMips();
-        if (!beginDraw()) return;
-        Buf rb = core.createBuffer((long) core.width * core.height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+    private Buf keptFrame;
+    private int keptWidth, keptHeight;   // the window may be resized before the copy is read
+
+    private void keepFrame() {
+        dropKeptFrame();
+        if (!core.frameActive) return;
+        keptFrame = core.createBuffer((long) core.width * core.height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+        keptWidth = core.width;
+        keptHeight = core.height;
+        recordReadback(keptFrame);
+    }
+
+    private void dropKeptFrame() {
+        if (keptFrame == null) return;
+        core.waitIdle();
+        core.destroyBuffer(keptFrame);
+        keptFrame = null;
+    }
+
+    /** Ends the frame's drawing and copies what it drew into a buffer. */
+    private void recordReadback(Buf rb) {
         VkCommandBuffer cb = core.drawCmd[core.slot];
-        vkCmdEndRenderPass(cb);
-        core.passEnded = true;
+        if (!core.passEnded) {
+            vkCmdEndRenderPass(cb);
+            core.passEnded = true;
+        }
         long img = core.colorImageForReadback();
         int origLayout = core.colorLayoutForReadback();
         barrier(cb, img, 1, 0, 1, origLayout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
@@ -1774,16 +1805,34 @@ public final class VulkanRenderer implements Renderer {
         }
         barrier(cb, img, 1, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, origLayout, VK_ACCESS_TRANSFER_READ_BIT, 0,
                 VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
+    }
+
+    /** Frame grab for the screenshot hook: RGB, tightly packed, bottom row first (GL's convention). */
+    private void readRgb(int w, int h, ByteBuffer out) {
+        if (!core.frameActive && keptFrame != null) {   // F2: the frame has been shown, read the copy made just before
+            core.waitIdle();
+            copyRgb(keptFrame, keptWidth, keptHeight, w, h, out);
+            dropKeptFrame();
+            return;
+        }
+        flushPendingMips();
+        if (!beginDraw()) return;
+        Buf rb = core.createBuffer((long) core.width * core.height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+        recordReadback(rb);
         core.submit();
         vkWaitForFences(core.device, core.fence[core.slot], true, Long.MAX_VALUE);
-        ByteBuffer px = MemoryUtil.memByteBuffer(rb.ptr, core.width * core.height * 4);
-        for (int row = 0; row < h; row++) {
-            int srcRow = h - 1 - row;   // bottom row first
-            for (int x = 0; x < w; x++) {
-                int i = (srcRow * core.width + x) * 4;
+        copyRgb(rb, core.width, core.height, w, h, out);
+        core.destroyBuffer(rb);
+    }
+
+    private void copyRgb(Buf rb, int srcWidth, int srcHeight, int w, int h, ByteBuffer out) {
+        ByteBuffer px = MemoryUtil.memByteBuffer(rb.ptr, srcWidth * srcHeight * 4);
+        for (int row = 0; row < Math.min(h, srcHeight); row++) {
+            int srcRow = Math.min(h, srcHeight) - 1 - row;   // bottom row first
+            for (int x = 0; x < Math.min(w, srcWidth); x++) {
+                int i = (srcRow * srcWidth + x) * 4;
                 out.put((row * w + x) * 3, px.get(i + 2)).put((row * w + x) * 3 + 1, px.get(i + 1)).put((row * w + x) * 3 + 2, px.get(i));   // BGRA -> RGB
             }
         }
-        core.destroyBuffer(rb);
     }
 }

@@ -10,10 +10,11 @@ LABEL="${1:?usage: bench.sh <label>}"
 WARM="${BENCH_WARMUP:-20}"; SECS="${BENCH_SECONDS:-60}"; DISTS="${BENCH_DISTANCES:-0 1 2}"
 # shellcheck disable=SC1091
 source "$ROOT/scripts/env.sh" >/dev/null
-OUT="$ROOT/bench/results/$LABEL"; mkdir -p "$OUT"
+OUT="${BENCH_OUT:-$ROOT/bench/results}/$LABEL"; mkdir -p "$OUT"
+export BETAVK_HOME="${BENCH_HOME:-$ROOT/mojang/run-home}"   # wiped before every run
 cd "$ROOT"
 for d in $DISTS; do
-  rm -rf "$ROOT/mojang/run-home"      # fresh world every run: identical generation work
+  rm -rf "$BETAVK_HOME"      # fresh world every run: identical generation work
   ARGS="-Dbetavk.nograb=true -Dbetavk.fullscreen=${BENCH_FULLSCREEN:-true} -Dbetavk.bench=true -Dbetavk.bench.distance=$d -Dbetavk.bench.warmup=$WARM -Dbetavk.bench.seconds=$SECS -Dbetavk.bench.label=$LABEL -Dbetavk.bench.out=$OUT/d$d.json"
   [ "${BENCH_BACKEND:-gl}" = "vulkan" ] && ARGS="$ARGS -Dbetavk.backend=vulkan -Dbetavk.uncapped=true"
   [ -n "${BENCH_MONITOR:-}" ] && ARGS="$ARGS -Dbetavk.monitor=$BENCH_MONITOR"

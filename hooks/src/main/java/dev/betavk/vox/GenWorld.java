@@ -155,6 +155,10 @@ public final class GenWorld extends World {
         return -1;
     }
 
+    public int getPrecipitationHeight(int x, int z) {   // Alpha 1.0 asks with this one
+        return -1;
+    }
+
     @Override public boolean canBlockSeeTheSky(int x, int y, int z) {
         return y >= getHeightValue(x, z);
     }

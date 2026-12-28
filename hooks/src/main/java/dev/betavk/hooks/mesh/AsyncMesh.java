@@ -107,7 +107,7 @@ public final class AsyncMesh {
                     if (w.needsUpdate) {
                         double ddx = (w.posX + 8) - vx, ddy = (w.posY + 8) - vy, ddz = (w.posZ + 8) - vz;
                         if (ddx * ddx + ddy * ddy + ddz * ddz <= 256.0) {
-                            w.updateRenderer();
+                            buildNow(w);
                             w.needsUpdate = false;
                         }
                     }
@@ -188,7 +188,7 @@ public final class AsyncMesh {
                 }
                 double dx = (w.posX + 8) - vx, dy = (w.posY + 8) - vy, dz = (w.posZ + 8) - vz;
                 if (dx * dx + dy * dy + dz * dz <= 256.0) {
-                    w.updateRenderer();
+                    buildNow(w);
                     w.needsUpdate = false;
                 } else {
                     updateFar(w);
@@ -242,7 +242,7 @@ public final class AsyncMesh {
         }
         for (int i = 0; i < nearN; i++) {
             WorldRenderer w = nearWr.get(i);
-            w.updateRenderer();
+            buildNow(w);
             w.needsUpdate = false;
         }
         nearWr.clear();
@@ -284,7 +284,7 @@ public final class AsyncMesh {
     /** redirectCallNth / helper for submitting a far section to MeshPool workers. */
     public static void updateFar(WorldRenderer w) {
         if (!MeshPool.canMesh(w.worldObj)) {
-            w.updateRenderer();
+            buildNow(w);
             return;
         }
         if (++farCalls > 1 && System.nanoTime() > budgetEnd) {   // out of per-frame time (a submit may generate chunks synchronously): later
@@ -301,6 +301,18 @@ public final class AsyncMesh {
             return;
         }
         submit(w, st);
+    }
+
+    /** Meshes on the game thread. A worker job still running for this section was given older blocks, so its result must not land on top. */
+    private static void buildNow(WorldRenderer w) {
+        State st = state(w);
+        if (st.jobInFlight) {
+            st.generation++;
+            st.jobGeneration = -1;   // nothing to resubmit: this build is newer than anything queued
+            st.jobInFlight = false;
+            st.pendingRebuild = false;
+        }
+        w.updateRenderer();
     }
 
     /** atStart of WorldRenderer.setDontDraw: the renderer is retargeted or disposed. */

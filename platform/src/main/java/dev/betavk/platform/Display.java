@@ -26,6 +26,10 @@ public final class Display {
     /** Registered by the graphics backend: reads the presented framebuffer as tightly packed RGB, bottom row first. */
     public interface FrameGrabber {
         void readRgb(int width, int height, java.nio.ByteBuffer out);
+
+        /** Keep a copy of the frame about to be shown, for a readRgb that comes after it is. */
+        default void keepFrame() {
+        }
     }
     public static FrameGrabber frameGrabber;
 
@@ -253,6 +257,9 @@ public final class Display {
     /** Present the frame and process window/input events (like LWJGL 2's Display.update). */
     public static void update() {
         captureHook();
+        // F2 is read by the game after the frame has gone to the screen, too late to read it back: keep this one first. The key state is the one
+        // polled a frame ago; polling a second time here cost 5% of the frame rate.
+        if (Keyboard.latchScreenshotKey() && frameGrabber != null) frameGrabber.keepFrame();
         swapBuffers();
         glfwPollEvents();
     }

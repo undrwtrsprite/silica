@@ -13,12 +13,12 @@ struct SetupWizard: View {
     @Local private var found: URL? = nil
     @Local private var modJar: URL? = nil
 
-    private enum Stage { case account, welcome, running, done }
+    private enum Stage { case account, welcome, running, mods, done }
 
     private var verified: Bool { state.player?.isValid == true }
     private var stage: Stage {
         if install.busy { return .running }
-        if install.ready && state.stageReady { return .done }
+        if install.ready && state.stageReady { return state.settings.modsChosen == true ? .done : .mods }
         return verified ? .welcome : .account
     }
 
@@ -33,7 +33,7 @@ struct SetupWizard: View {
 
             HStack(spacing: 0) {
                 stepRail
-                    .frame(width: 280)
+                    .frame(width: 280, alignment: .leading)
                     .frame(maxHeight: .infinity, alignment: .topLeading)
                     .background(Theme.bar)
 
@@ -46,6 +46,7 @@ struct SetupWizard: View {
                         case .welcome: welcome
                         case .running: running
                         case .done: finished
+                        case .mods: ModsSetupStep()
                         }
                     }
                     .id(stage)
@@ -89,7 +90,14 @@ struct SetupWizard: View {
                 symbol: "person.crop.circle",
                 state: verified ? .done(state.player?.name ?? "Verified") : .pending
             )
-            let steps = [accountStep] + install.steps
+            let modsStep = InstallManager.StepInfo(
+                id: "mods",
+                title: "Choose your mods",
+                detail: "Pick the extras you want.",
+                symbol: "puzzlepiece.extension.fill",
+                state: state.settings.modsChosen == true ? .done("Chosen") : .pending
+            )
+            let steps = [accountStep] + install.steps + [modsStep]
             ForEach(Array(steps.enumerated()), id: \.element.id) { i, st in
                 StepRailRow(index: i + 1, info: st, last: i == steps.count - 1)
             }
@@ -370,7 +378,7 @@ private struct StepRailRow: View {
                 if !last {
                     Rectangle()
                         .fill(info.state.isDone ? Theme.good.opacity(0.5) : Theme.stroke)
-                        .frame(width: 2, height: 32)
+                        .frame(width: 2, height: 22)
                         .padding(.vertical, 4)
                 }
             }
@@ -387,10 +395,11 @@ private struct StepRailRow: View {
                 }
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(minHeight: 28, alignment: .topLeading)
+                .monospacedDigit()
+                // always two lines tall, so the steps below never move while a message changes
+                .lineLimit(2, reservesSpace: true)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

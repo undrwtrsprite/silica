@@ -19,6 +19,7 @@ public final class PickBlock {
 
     /** Called once per frame (MainLoop.afterFrame). */
     public static void poll(Minecraft mc) {
+        if (!Mods.on("pickblock")) return;
         boolean down = Mouse.isButtonDown(2);
         boolean edge = down && !wasDown;
         wasDown = down;

@@ -48,7 +48,25 @@ void main() {
             highp float gScale = rho > maxRho ? (maxRho / rho) : 1.0;
             highp float pad = min(0.49, (0.5 * clamp(rho, 1.0, maxRho)) / maxTilePx);
             highp vec2 tileUV = vTileBase + clamp(fract(vUV), pad, 1.0 - pad) * (1.0 / 16.0);
-            c *= textureGrad(tex, tileUV, dux * gScale, duy * gScale);
+            if (rho <= 1.25) {
+                c *= textureGrad(tex, tileUV, dux * gScale, duy * gScale);
+            } else {
+                // Far away a pixel covers many texels and the sheet has no smaller copies of itself, so one sample shimmers into stripes:
+                // average sixteen spread over what the pixel covers, at most one block each way.
+                highp vec2 bx = dFdx(vUV), by = dFdy(vUV);
+                bx /= max(1.0, length(bx));
+                by /= max(1.0, length(by));
+                highp vec2 texel = vec2(0.5) / (texSz / 16.0);
+                mediump vec4 sum = vec4(0.0);
+                for (int i = 0; i < 4; i++) {
+                    for (int j = 0; j < 4; j++) {
+                        highp vec2 at = clamp(fract(vUV + bx * (float(i) * 0.25 - 0.375) + by * (float(j) * 0.25 - 0.375)), texel, 1.0 - texel);
+                        mediump vec4 one = textureLod(tex, vTileBase + at * (1.0 / 16.0), 0.0);
+                        sum += vec4(one.rgb * one.a, one.a);   // weighted, so the see-through parts of leaves do not darken them
+                    }
+                }
+                c *= vec4(sum.rgb / max(sum.a, 0.001), sum.a / 16.0);
+            }
         } else {
             c *= texture(tex, vUV);
         }

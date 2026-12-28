@@ -44,7 +44,10 @@ public final class WorldHooks {
             int sz;
             while ((sz = queue.size()) > 0) {
                 if (--count <= 0) return true;
-                if (done >= 16 && (done & 15) == 0 && System.nanoTime() >= deadline) return true;
+                if (deadline != Long.MAX_VALUE && done > 0) {   // one update can be 32768 blocks: do not insist on 16 of those
+                    long now = System.nanoTime();
+                    if (now >= deadline && (done >= 16 || now >= deadline + 3 * LIGHTING_BUDGET_NS)) return true;
+                }
                 ((MetadataChunkBlock) queue.remove(sz - 1)).func_4127_a(w);
                 done++;
             }

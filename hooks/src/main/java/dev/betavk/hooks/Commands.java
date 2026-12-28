@@ -54,7 +54,7 @@ public final class Commands {
     }
 
     public static boolean canOpenChat(Minecraft mc) {
-        return mc.isMultiplayerWorld() || isLocalWorld(mc);
+        return mc.isMultiplayerWorld() || (Mods.on("commands") && isLocalWorld(mc));
     }
 
     static boolean enabled(Minecraft mc) {
@@ -72,6 +72,8 @@ public final class Commands {
     }
 
     public static boolean run(Minecraft mc, String message) {
+        if (mc.thePlayer != null && ModLoader.command(message)) return true;
+        if (!Mods.on("commands")) return false;
         if (!message.startsWith("/") || !isLocalWorld(mc) || mc.thePlayer == null) return false;
         if (!enabled(mc)) {
             reply(mc, "Enable Cheats in Options > World to use commands.");
@@ -95,7 +97,7 @@ public final class Commands {
     }
 
     public static boolean isFlying(Minecraft mc) {
-        return flying && mc != null && mc.theWorld != null && mc.theWorld == flyWorld;
+        return Mods.on("commands") && flying && mc != null && mc.theWorld != null && mc.theWorld == flyWorld;
     }
 
     static float flySpeed() {
@@ -297,7 +299,7 @@ public final class Commands {
         }
     }
 
-    private static void reply(Minecraft mc, String message) {
+    static void reply(Minecraft mc, String message) {
         if (HAS_ADD_CHAT) ChatReply.send(mc, message);
         else System.out.println("[chat] " + message);
     }

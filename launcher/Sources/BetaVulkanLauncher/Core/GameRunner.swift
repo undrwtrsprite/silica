@@ -71,12 +71,16 @@ final class GameRunner: ObservableObject {
         var jvm = cfg.jvmArgs.map { $0.replacingOccurrences(of: "${stage}", with: stage.path) }
         jvm += settings.gcProfile.flags(memoryMB: settings.memoryMB)
         jvm += ["-Dbetavk.backend=\(settings.backend.rawValue)", "-Dbetavk.assets=\(AppPaths.assets.path)",
-                "-Dbetavk.meshworkers=\(settings.meshWorkers)", "-Dbetavk.genworkers=\(settings.genWorkers)"]
+                "-Dbetavk.meshworkers=\(settings.meshWorkers)", "-Dbetavk.genworkers=\(settings.genWorkers)", "-Dbetavk.version=\(versionID)"]
         if settings.backend == .vulkan && !settings.vsync { jvm.append("-Dbetavk.uncapped=true") }
         if settings.showSkins == false { jvm.append("-Dbetavk.skins=off") }
+        jvm.append("-Dbetavk.mods=\(settings.enabledModList)")
         jvm += extraJVM
         // Each instance keeps its own game directory so worlds and configs never mix.
         let gameDir = gameDirOverride ?? jar?.gameDir ?? settings.gameDir
+        let off = Set(settings.communityModsOff ?? [])
+        let community = CommunityMod.scan(gameDir: gameDir).filter { !off.contains($0.id) }
+        if !community.isEmpty { jvm.append("-Dbetavk.modjars=" + community.map(\.jar.path).joined(separator: ":")) }
         var args = ["--username", player.name, "--gamedir", gameDir,
                     "--width", String(settings.width), "--height", String(settings.height)]
         if settings.fullscreen { args.append("--fullscreen") }

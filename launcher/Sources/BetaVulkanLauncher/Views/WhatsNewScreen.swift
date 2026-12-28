@@ -3,9 +3,9 @@ import SwiftUI
 
 /// The notes shown once after updating to a version. Written for players; the full list is in CHANGELOG.md.
 enum WhatsNew {
-    static let version = "0.3.9"
-    static let headline = "The Little Sprout Update"
-    static let tagline = "Chunks can now sprout up out of the ground, LODs lose their holes, and Alpha runs much smoother."
+    static let version = "0.4.0"
+    static let headline = "The Toybox Update"
+    static let tagline = "Pick your own extras, map your world, and run it all a lot faster."
     static let seenKey = "whatsNewSeenVersion"
 
     struct Section: Identifiable {
@@ -16,30 +16,23 @@ enum WhatsNew {
     }
 
     static let sections: [Section] = [
-        Section(id: 0, title: "New: Chunk Animation", color: Color(red: 0.95, green: 0.55, blue: 0.68), bullets: [
-            "New chunks **rise up into place** as they load.",
-            "It's off to start with: switch it on in **Video Settings → Chunk Animation**.",
+        Section(id: 0, title: "New: Mods", color: Color(red: 0.68, green: 0.52, blue: 0.86), bullets: [
+            "**Pick your extras** on the new Mods page, each with a short video of what it does.",
+            "**Minimap & Waypoints**, **Connected Textures** and **Commands & Flight** are in the box.",
+            "A **mod API** for your own, and classic Beta 1.7.3 jar mods (experimental).",
         ]),
-        Section(id: 1, title: "Distant terrain", color: Theme.good, bullets: [
-            "**No more holes of sky** when you fly back and forth.",
-            "LODs and real chunks **fade into each other** instead of popping.",
-            "Trees, lakes, ores, caves and ice holes now **come from the game's own world generation**.",
-            "Snow is right the first time, and the random blocks of dirt are gone.",
-            "Your saved LOD cache rebuilds once per world.",
+        Section(id: 1, title: "Faster", color: Theme.tint, bullets: [
+            "**Much lighter on the processor,** with and without distant terrain.",
+            "**No more flickering light** on Alpha.",
+            "Older versions now **save and generate chunks in the background**, like Beta 1.7.3.",
         ]),
-        Section(id: 2, title: "Performance", color: Theme.tint, bullets: [
-            "**Alpha stutter while generating chunks** is far smaller: slow frames went from about 98 ms to 24 ms in our 1.2.6 flight test.",
-            "**Less CPU** while flying into new ground (about 4.1 cores down to 2.9 on Beta 1.7.3).",
-            "Chunks appear in a more sensible order, with fewer memory-cleanup pauses.",
+        Section(id: 2, title: "Texture packs", color: Theme.sand, bullets: [
+            "**Sharper packs work on every version**, and so do modern resource packs.",
+            "Add, convert and pick them on the new **Textures** tab.",
         ]),
-        Section(id: 3, title: "Looks", color: Theme.sand, bullets: [
-            "The thin dark lines on grass and snow are gone.",
-            "Fullscreen stays on the monitor your window is on.",
-        ]),
-        Section(id: 4, title: "Stability", color: Color(red: 0.68, green: 0.52, blue: 0.86), bullets: [
-            "Graphics memory is freed when you quit to the title.",
-            "Fixed leaks and crashes in distant terrain and on older versions.",
-            "The launcher no longer freezes or drops the end of the game log.",
+        Section(id: 3, title: "Same everywhere", color: Theme.good, bullets: [
+            "Every version has **the same menus, with each button in the same place**.",
+            "Distant terrain and its fog look right on the older versions too.",
         ]),
     ]
 
@@ -87,7 +80,7 @@ struct WhatsNewScreen: View {
 
     private var banner: some View {
         ZStack(alignment: .topLeading) {
-            SproutBanner()
+            ToyboxBanner()
             VStack(alignment: .leading, spacing: 6) {
                 Eyebrow(text: "What's new in \(WhatsNew.version)")
                 Text(WhatsNew.headline)

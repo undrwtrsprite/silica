@@ -60,7 +60,7 @@ struct PlayView: View {
     private var heroStage: some View {
         let stageHeight = max(206, min(246, viewportHeight * 0.36))
         return ZStack(alignment: .bottomLeading) {
-            DitherHorizonStage(
+            WaferStage(
                 vulkan: effective.backend == .vulkan,
                 running: runner.isRunning,
                 pointer: pointer

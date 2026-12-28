@@ -69,6 +69,7 @@ final class Bench {
         int benchLod = Integer.getInteger("betavk.bench.lod", 0);
         Opts.lodEnabled = benchLod > 0;
         if (benchLod > 0) Opts.lodChunks = benchLod;
+        Opts.lodQuality = Integer.getInteger("betavk.bench.quality", Opts.lodQuality);
         mc.gameSettings.renderDistance = Opts.renderChunks >= 2 ? 0 : DISTANCE;
         if (Opts.renderChunks >= 2) Opts.syncLegacyRenderDistance(mc.gameSettings, Opts.renderChunks);
         mc.gameSettings.limitFramerate = 0;   // "Performance: Max": no sleeping
@@ -345,6 +346,7 @@ final class Bench {
         sb.append(String.format(l, "  \"holes_max\": %d, \"holes_avg\": %.2f,\n", holesMax, holesSamples == 0 ? 0 : (double) holesSum / holesSamples));
         sb.append(String.format(l, "  \"renderers_total\": %d, \"renderers_orphaned\": -1,\n", tracked));
         sb.append(String.format(l, "  \"renderers_debug\": \"%s\",\n", String.valueOf(mc.renderGlobal.getDebugInfoRenders())));
+        sb.append(String.format(l, "  \"lod_drawn\": %d, \"lod_jobs_waiting\": %d, \"lod_memory\": \"%s\",\n", dev.betavk.lod.LodEngine.drawnLastFrame, dev.betavk.lod.LodEngine.jobsWaiting(), dev.betavk.lod.LodEngine.memoryStats()));
         sb.append(String.format(l, "  \"mesh_workers\": %d, \"mesh_jobs\": %d, \"mesh_avg_ms\": %.3f, \"mesh_applied\": %d, \"mesh_apply_avg_ms\": %.3f, \"mesh_stale_dropped\": %d, \"mesh_fallbacks\": %d,\n",
                 MeshPool.WORKERS, MeshPool.meshCount.get(), MeshPool.meshCount.get() == 0 ? 0 : MeshPool.meshNanos.get() / 1e6 / MeshPool.meshCount.get(),
                 MeshPool.appliedCount, MeshPool.appliedCount == 0 ? 0 : MeshPool.appliedNanos / 1e6 / MeshPool.appliedCount, MeshPool.droppedStale, MeshPool.fallbacks));

@@ -100,6 +100,16 @@ public final class LodMesher {
     private static final float[] SHADE = {0.50F, 1.00F, 0.80F, 0.80F, 0.60F, 0.60F};
     private static volatile int[] tileAvgArgb;
 
+    /** The average colour of a block's top face, for the minimap. Grass and leaves get a temperate tint. */
+    public static int mapColor(int id, int meta) {
+        if (id <= 0 || id >= Block.blocksList.length || Block.blocksList[id] == null) return 0x101418;
+        int rgb = tileAvgArgb(Block.blocksList[id].getBlockTextureFromSideAndMetadata(1, meta)) & 0xFFFFFF;
+        if (id != 2 && id != 18) return rgb;
+        int tint = !dev.betavk.hooks.McCompat.HAS_COLORIZER_GRASS ? (id == 2 ? 0x7CBD6B : 0x48B518)
+                : id == 2 ? ColorizerGrass.getGrassColor(0.7, 0.6) : ColorizerFoliage.getFoliageColor(0.7, 0.6);
+        return ((rgb >> 16 & 255) * (tint >> 16 & 255) / 255) << 16 | ((rgb >> 8 & 255) * (tint >> 8 & 255) / 255) << 8 | (rgb & 255) * (tint & 255) / 255;
+    }
+
     private static int tileAvgArgb(int tile) {
         if (tile < 0 || tile >= 256) return 0xFF909090;
         int[] tbl = tileAvgArgb;

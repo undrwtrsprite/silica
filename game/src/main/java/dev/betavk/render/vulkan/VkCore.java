@@ -586,6 +586,12 @@ final class VkCore {
         return true;
     }
 
+    /** Every frame handed to the GPU has finished. */
+    void waitIdle() {
+        drain();
+        vkQueueWaitIdle(queue);
+    }
+
     long colorImageForReadback() {
         return pacerBlit ? offscreenImages[slotImg[slot]] : images[imageIndex];
     }

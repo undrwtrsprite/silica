@@ -34,7 +34,7 @@ public final class WorldOptionsScreen extends GuiScreen {
         controlList.clear();
         controlList.add(new GuiButton(330, width / 2 - 100, height / 6 + 24, 200, 20, autosaveLabel()));
         controlList.add(new GuiButton(331, width / 2 - 100, height / 6 + 48, 200, 20, backupLabel()));
-        if (Commands.isLocalWorld(mc)) {
+        if (Mods.on("commands") && Commands.isLocalWorld(mc)) {
             controlList.add(new GuiButton(332, width / 2 - 100, height / 6 + 72, 200, 20, cheatsLabel()));
         }
         controlList.add(new GuiButton(200, width / 2 - 100, height / 6 + 144, "Done"));

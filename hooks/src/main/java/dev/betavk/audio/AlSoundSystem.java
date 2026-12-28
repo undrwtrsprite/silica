@@ -34,6 +34,7 @@ import java.util.concurrent.Future;
  */
 public final class AlSoundSystem {
     private static final class Src {
+        boolean music;
         int al;                       // OpenAL source id, 0 until the buffer is ready
         boolean wantPlay;
         boolean loop;
@@ -103,7 +104,7 @@ public final class AlSoundSystem {
     }
 
     private float gain(Src s) {
-        float volume = s.vol * Opts.master * (s.ambient ? Opts.ambient : 1.0F);
+        float volume = s.vol * Opts.master * (s.ambient ? Opts.ambient : 1.0F) * (s.music ? Opts.legacyMusic : Opts.legacySound);
         if (s.fadeDistance <= 0f) return volume;
         // Beta passes a fade distance for positional sounds. Paulscode applies this linear fade itself.
         float dx = s.x - listenerX, dy = s.y - listenerY, dz = s.z - listenerZ;
@@ -198,6 +199,7 @@ public final class AlSoundSystem {
         Src old = sources.remove(name);
         if (old != null) release(old);
         Src s = new Src();
+        s.music = "BgMusic".equals(name);
         s.loop = loop;
         s.x = x;
         s.y = y;

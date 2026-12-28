@@ -35,11 +35,15 @@ public final class GenPool {
     private static final boolean HAS_BIOMES_FIELD = dev.betavk.hooks.McCompat.HAS_WORLD_CHUNK_MANAGER
             && !dev.betavk.hooks.McCompat.HAS_WORLD_SETTINGS
             && dev.betavk.hooks.McCompat.hasField(ChunkProviderGenerate.class, "biomesForGeneration");
+    /** Alpha 1.0 and 1.1 (no biomes): workers make the blocks, the game thread lights them with the game's own pass. */
+    private static final boolean LEGACY = !dev.betavk.hooks.McCompat.HAS_WORLD_CHUNK_MANAGER && !dev.betavk.hooks.McCompat.HAS_WORLD_SETTINGS;
+    private static final boolean SUPPORTED = HAS_BIOMES_FIELD || LEGACY;
 
     private static final class Job {
         final int x, z, priority, epoch;
         final AtomicInteger state = new AtomicInteger();   // 0 queued, 1 running, 2 done, 3 cancelled/taken inline
         volatile Chunk result;
+        volatile byte[] blocks;
         final CountDownLatch done = new CountDownLatch(1);
 
         Job(int x, int z, int priority, int epoch) {
@@ -69,12 +73,12 @@ public final class GenPool {
     }
 
     private static long key(int x, int z) {
-        return ((long) x << 32) ^ (z & 0xFFFFFFFFL);
+        return (((long) x << 32) ^ (z & 0xFFFFFFFFL)) * 0x9E3779B97F4A7C15L;   // unscrambled, a diagonal of chunks shares one hash
     }
 
     /** atEnd of ChunkProviderGenerate's constructor: the overworld's terrain provider was created (a new world). */
     public static void registerMain(ChunkProviderGenerate provider, World w, long s) {
-        if (!HAS_BIOMES_FIELD || w instanceof GenWorld) return;   // our own worker instances or pre-Beta Alpha without biomesForGeneration
+        if (!SUPPORTED || w instanceof GenWorld) return;   // our own worker instances, or a generator we cannot run off the game thread
         release();
         main = provider;
         world = w;
@@ -150,6 +154,17 @@ public final class GenPool {
         c.isModified = true;
     }
 
+    /** Test: the blocks a worker would make for this chunk, or null when this version generates on the game thread only. */
+    public static byte[] testBlocks(World real, long seed, int cx, int cz) {
+        if (!SUPPORTED) return null;
+        GenWorld gw = GenWorld.create(real, seed);
+        ChunkProviderGenerate p = new ChunkProviderGenerate(gw, seed);
+        if (!LEGACY) return generate(p, gw, real, cx, cz).blocks;
+        byte[] blocks = new byte[32768];
+        dev.betavk.lod.LodChunkSource.legacyTerrain(p, gw, cx, cz, blocks);
+        return blocks;
+    }
+
     /** Test: a chunk made the way a worker makes it (without the neighbour lighting). */
     public static Chunk testGenerate(World real, long seed, int cx, int cz) {
         GenWorld gw = GenWorld.create(real, seed);
@@ -174,9 +189,16 @@ public final class GenPool {
                     provider = new ChunkProviderGenerate(gw, seed);
                     providerEpoch = j.epoch;
                 }
-                j.result = generate(provider, gw, world, j.x, j.z);
+                if (LEGACY) {
+                    byte[] blocks = new byte[32768];
+                    dev.betavk.lod.LodChunkSource.legacyTerrain(provider, gw, j.x, j.z, blocks);
+                    j.blocks = blocks;
+                } else {
+                    j.result = generate(provider, gw, world, j.x, j.z);
+                }
             } catch (Throwable t) {
-                j.result = null;   // the game thread falls back to generating it inline
+                j.result = null;
+                j.blocks = null;   // the game thread falls back to generating it inline
             }
             j.state.set(2);
             j.done.countDown();
@@ -185,7 +207,7 @@ public final class GenPool {
 
     /** atStartReturnIfNotNull of ChunkProviderGenerate.provideChunk (game thread): a prefetched chunk, or null (the game generates it inline). */
     public static Chunk take(ChunkProviderGenerate caller, int x, int z) {
-        if (WORKERS <= 0 || !HAS_BIOMES_FIELD || caller != main) return null;
+        if (WORKERS <= 0 || !SUPPORTED || caller != main) return null;
         Job j = jobs.remove(key(x, z));
         if (j == null || j.epoch != epoch) {
             misses.incrementAndGet();
@@ -201,10 +223,38 @@ public final class GenPool {
         } catch (InterruptedException e) {
             return null;
         }
+        if (LEGACY) {
+            if (j.blocks == null) return null;
+            hits.incrementAndGet();
+            return LegacyFinish.chunk(world, j.blocks, x, z);
+        }
         if (j.result == null) return null;
         hits.incrementAndGet();
         neighbourLighting(j.result);   // the half of finalisation that needs the world
         return j.result;
+    }
+
+    /** What Alpha 1.0 and 1.1 do to a chunk once its blocks are made. */
+    private static final class LegacyFinish {
+        private static final java.lang.reflect.Method LIGHT = method();
+
+        private static java.lang.reflect.Method method() {
+            try {
+                return Chunk.class.getMethod("generateSkylightMap");
+            } catch (NoSuchMethodException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        static Chunk chunk(World w, byte[] blocks, int x, int z) {
+            Chunk c = new Chunk(w, blocks, x, z);
+            try {
+                LIGHT.invoke(c);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("lighting a prefetched chunk", e);
+            }
+            return c;
+        }
     }
 
     private static boolean enqueue(World w, int x, int z, int priority) {
@@ -234,7 +284,7 @@ public final class GenPool {
     /** atStart of Minecraft.runTick: populate what is queued under a time budget, and keep chunks around the player generated ahead of demand. */
     public static void onTick(Minecraft mc, long populateBudgetNs) {
         if (HAS_CHUNK_PROVIDER) PopulateDrain.run(mc, populateBudgetNs);
-        if (WORKERS <= 0 || !HAS_BIOMES_FIELD) return;
+        if (WORKERS <= 0 || !SUPPORTED) return;
         World w = mc.theWorld;
         if (w == null || w != world || main == null || mc.thePlayer == null) return;
         start();
@@ -262,7 +312,7 @@ public final class GenPool {
 
     /** At world creation: start generating the spawn area before the loading screen asks for it. */
     public static void prefetchSpawn(World w) {
-        if (WORKERS <= 0 || !HAS_BIOMES_FIELD || w != world || main == null) return;
+        if (WORKERS <= 0 || !SUPPORTED || w != world || main == null) return;
         start();
         int cx = dev.betavk.hooks.McCompat.spawnX(w) >> 4, cz = dev.betavk.hooks.McCompat.spawnZ(w) >> 4;
         for (int[] o : OFFSETS) {

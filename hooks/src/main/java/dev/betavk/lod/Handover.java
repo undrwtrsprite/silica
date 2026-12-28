@@ -52,19 +52,31 @@ public final class Handover {
 
     /** For the real chunk renderer: 1 draw as usual, 0 leave it to the stand-in, in between draw that part of the pixels. */
     public static float realShare(RenderGlobal rg, int cx, int cz) {
-        return near(cx, cz) ? 1F : share(rg, cx, cz, LodEngine.nextFrame());
+        return !dev.betavk.hooks.Opts.lodEnabled || near(cx, cz) ? 1F : share(rg, cx, cz, LodEngine.nextFrame());
     }
 
     static float share(RenderGlobal rg, int cx, int cz, long frame) {
+        return share(rg, cx, cz, frame, false);
+    }
+
+    /** {@code covered}: the caller has just found the real column complete, so it is not asked again. */
+    static float share(RenderGlobal rg, int cx, int cz, long frame, boolean covered) {
         int s = (cx & 63) | ((cz & 63) << 6);
         long k = ((long) cx << 32) ^ (cz & 0xFFFFFFFFL);
         boolean known = column[s] == k && frame - seen[s] <= 2;
         if (known && seen[s] == frame) return share[s];
         long now = System.nanoTime();
+        // A column wholly the real chunk's stays so for long stretches: look again every eighth frame. A stand-in asked for by a gap in the
+        // real column is drawn whatever this says (LodEngine checks that itself).
+        if (known && share[s] == 1F && ((frame + s) & 7) != 0) {
+            seen[s] = frame;
+            when[s] = now;
+            return 1F;
+        }
         float v;
         if (!LodEngine.hasStandIn(cx, cz)) {
             v = 1F;
-        } else if (!LodEngine.isRealChunkCovered(rg, cx, cz)) {
+        } else if (!covered && !LodEngine.isRealChunkCovered(rg, cx, cz)) {
             v = 0F;   // part of the real column is not there (any more): the stand-in has to be whole at once
         } else {
             float goal = leaving(rg, cx, cz) ? 0F : 1F;

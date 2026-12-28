@@ -44,6 +44,7 @@ enum Snapshots {
         let pageW = CGFloat(Double(env["SILICA_SNAPSHOT_WIDTH"] ?? "") ?? 1080)
         let pageH = CGFloat(Double(env["SILICA_SNAPSHOT_HEIGHT"] ?? "") ?? 700)
 
+        state.settings.modsChosen = true
         for scheme in [ColorScheme.dark, .light] {
             for tab in Tab.allCases {
                 state.tab = tab
@@ -55,6 +56,31 @@ enum Snapshots {
             write(root(scheme), "advanced-logs-\(scheme == .dark ? "dark" : "light")", out, width: 960, height: 620)
             state.advancedTab = .benchmark
         }
+
+        state.tab = .settings
+        for section in SettingsView.Section.allCases.dropFirst() {
+            SettingsView.startSection = section
+            write(root(.dark), "settings-\(section)-dark", out, width: pageW, height: 820)
+        }
+        SettingsView.startSection = .performance
+
+        state.tab = .textures
+        state.packs = ["Faithful 32x", "Painterly"].enumerated().map {
+            TexturePackInfo(url: URL(fileURLWithPath: "/tmp/\($0.element).zip"), name: "\($0.element).zip", size: 1_400_000 * Int64($0.offset + 1), tile: 32 << $0.offset, icon: nil)
+        }
+        state.packInUse = "Faithful 32x.zip"
+        write(root(.dark), "textures-packs-dark", out, width: pageW, height: pageH)
+        state.packs = []
+        state.packInUse = nil
+
+        state.tab = .mods
+        write(root(.dark), "mods-dark", out, width: pageW, height: 820)
+        ModGrid.startOpen = "minimap"
+        write(root(.dark), "mods-open-dark", out, width: pageW, height: 820)
+        ModGrid.startOpen = nil
+        state.settings.modsChosen = nil
+        write(root(.dark), "mods-intro-dark", out, width: pageW, height: 820)
+        state.settings.modsChosen = true
 
         state.tab = .play
         state.install.jdk = .pending
@@ -73,38 +99,50 @@ enum Snapshots {
         state.install.busy = false
         state.install.prepared = .done("readable jar ready")
         state.install.assets = .done("326 sound files verified")
+        state.settings.modsChosen = nil
+        write(root(.dark), "setup-mods", out, width: 1080, height: 700)
+        ModsSetupStep.startAll = true
+        write(root(.dark), "setup-mods-all", out, width: 1080, height: 700)
+        ModsSetupStep.startAll = false
+        state.settings.modsChosen = true
         write(root(.dark), "setup-done", out, width: 1080, height: 700)
 
         state.wizardOpen = false
         state.tab = .play
         let demoRelease: [String: Any] = [
-            "tag_name": "v0.3.7",
-            "name": "Silica 0.3.7 — In-App Update Screen & Auto-Check",
+            "tag_name": "v0.4.1",
+            "name": "Silica 0.4.1 — In-App Update Screen & Auto-Check",
             "draft": false,
             "prerelease": false,
             "body": """
             - **Dedicated update prompt (`UpdateScreen`):** Appears automatically on launch and while Silica stays open when a newer signed release lands, showing release notes and download progress.
             - **Pro / Max / Ultra chip telemetry (`Telemetry`):** Distinguishes Apple Silicon tiers and VMs cleanly.
             """,
-            "html_url": "https://github.com/undrwtrsprite/silica/releases/tag/v0.3.7",
+            "html_url": "https://github.com/undrwtrsprite/silica/releases/tag/v0.4.1",
             "assets": [
-                ["name": "Silica-0.3.7.dmg", "browser_download_url": "https://github.com/undrwtrsprite/silica/releases/download/v0.3.7/Silica-0.3.7.dmg"],
-                ["name": "Silica-0.3.7.dmg.sig", "browser_download_url": "https://github.com/undrwtrsprite/silica/releases/download/v0.3.7/Silica-0.3.7.dmg.sig"],
+                ["name": "Silica-0.4.1.dmg", "browser_download_url": "https://github.com/undrwtrsprite/silica/releases/download/v0.4.1/Silica-0.4.1.dmg"],
+                ["name": "Silica-0.4.1.dmg.sig", "browser_download_url": "https://github.com/undrwtrsprite/silica/releases/download/v0.4.1/Silica-0.4.1.dmg.sig"],
             ],
         ]
         if let jsonData = try? JSONSerialization.data(withJSONObject: demoRelease) {
-            state.updates.applyReleaseData(jsonData, current: AppVersion("0.3.6")!, quiet: true)
+            state.updates.applyReleaseData(jsonData, current: AppVersion("0.4.0")!, quiet: true)
             write(root(.dark), "update-screen-dark", out, width: pageW, height: pageH)
         }
 
         state.updates.dismissPrompt()
+        // What stays in Settings after Later: the Updates tile turns into the update button.
+        state.tab = .settings
+        SettingsView.startSection = .updates
+        write(root(.dark), "settings-update-available-dark", out, width: pageW, height: 820)
+        SettingsView.startSection = .performance
+        state.tab = .play
         state.whatsNewOpen = true
         write(root(.dark), "whats-new-dark", out, width: pageW, height: pageH)
         state.whatsNewOpen = false
 
         write(
-            DitherHorizonStage(vulkan: true, running: false, fixedTime: 7.5).environment(\.colorScheme, .dark),
-            "dither-horizon-dark", out, width: 840, height: 260
+            WaferStage(vulkan: true, running: false, fixedTime: 8).environment(\.colorScheme, .dark),
+            "wafer-dark", out, width: 840, height: 260
         )
     }
 }

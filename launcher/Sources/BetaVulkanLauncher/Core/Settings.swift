@@ -52,6 +52,12 @@ struct Settings: Codable, Equatable {
     var vsync = false
     /// nil counts as on, so settings files from before this option still load
     var showSkins: Bool? = nil
+    /// nil counts as on, so settings files from before this option still load
+    /// The player's mod switches (see Mods.swift); a missing id means the mod's default.
+    var mods: [String: Bool]? = nil
+    var modsChosen: Bool? = nil
+    var discordStatus: Bool? = nil
+    var communityModsOff: [String]? = nil
     /// nil counts as on. When on, Silica asks GitHub once at start-up whether a newer release exists.
     var checkForUpdates: Bool? = nil
     /// nil counts as on. Sends only a random local UUID and "launcher"/"playing" state for the live site counter.

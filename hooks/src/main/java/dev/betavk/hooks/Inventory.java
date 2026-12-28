@@ -154,6 +154,7 @@ public final class Inventory {
 
     /** atStartCancelable of GuiContainer.mouseClicked: returns true when it handled the click itself. */
     public static boolean mouseClicked(GuiContainer g, int mx, int my, int btn) {
+        if (!Mods.on("inventory")) return false;
         if (!bypass && McCompat.isCreativeContainer(g)) return false;
         Slot s = g.getSlotAtPosition(mx, my);
         int slotNum = s == null ? -1 : s.slotNumber;
@@ -221,6 +222,7 @@ public final class Inventory {
 
     /** atStart of GuiContainer.drawScreen: follows an active drag. */
     public static void poll(GuiContainer g, int mx, int my, float partial) {
+        if (!Mods.on("inventory")) return;
         if (McCompat.isCreativeContainer(g)) return;
         if (dragButton < 0) return;
         if (!Mouse.isButtonDown(dragButton)) {
@@ -240,6 +242,7 @@ public final class Inventory {
 
     /** atEnd of GuiContainer.drawScreen: while dragging, show the item that each slot is about to get (a ghost icon in empty slots), tint the slots and show how many. */
     public static void preview(GuiContainer g, int mx, int my, float partial) {
+        if (!Mods.on("inventory")) return;
         durabilityTooltip(g, mx, my);
         if (McCompat.isCreativeContainer(g) || dragButton < 0 || dragShift || dragSlots.size() < 2) return;
         ItemStack cursor = g.mc.thePlayer.inventory.getItemStack();

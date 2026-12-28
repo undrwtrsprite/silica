@@ -69,6 +69,9 @@ public final class MainLoop {
         er.farPlaneDistance = dev.betavk.lod.LodEngine.effectiveFarPlane(er.mc, realFar);
     }
 
+    /** The open-air fog last set, for the parity check. */
+    static String fogSeen = "never adjusted";
+
     /** atEnd of EntityRenderer.setupFog(int, float): ease linear fog back when wide render distances or LODs are active. */
     public static void applyFog(net.minecraft.src.EntityRenderer er, int fogMode, float partialTicks) {
         applyFog1(er, fogMode);
@@ -76,12 +79,21 @@ public final class MainLoop {
 
     /** atEnd of EntityRenderer.setupFog(int) / func_4140_a(int): Alpha/early-Beta 1-arg fog adjustment. */
     public static void applyFog1(net.minecraft.src.EntityRenderer er, int fogMode) {
+        if (fogMode < 0 && McCompat.isOpenAirFog(er.mc, er, 0) && dev.betavk.lod.LodEngine.isActive(er.mc)) {
+            // The sky keeps the haze of the real render distance: stretched to the distant terrain it left the dark sky below the horizon
+            // showing wherever nothing was built yet.
+            dev.betavk.render.Gfx.glFogf(0xB64, Opts.effectiveFarPlane(er.mc.gameSettings) * 0.8F);
+            return;
+        }
         if (!McCompat.isOpenAirFog(er.mc, er, fogMode)) return;
         float far = er.farPlaneDistance;
+        fogSeen = "far " + Math.round(far) + ", default";
         if (dev.betavk.lod.LodEngine.isActive(er.mc)) {
             float realFar = Opts.effectiveFarPlane(er.mc.gameSettings);
-            dev.betavk.render.Gfx.glFogf(0xB63, Math.max(realFar * 0.65F, far * 0.72F));
-            dev.betavk.render.Gfx.glFogf(0xB64, far * 1.02F);
+            float edge = dev.betavk.lod.LodEngine.fogEdge(realFar, far);
+            dev.betavk.render.Gfx.glFogf(0xB63, edge * 0.45F);
+            dev.betavk.render.Gfx.glFogf(0xB64, edge * 0.97F);
+            fogSeen = "far " + Math.round(far) + ", from " + Math.round(edge * 0.45F) + " to " + Math.round(edge * 0.97F);
         } else {
             int chunks = Opts.effectiveChunks(er.mc.gameSettings);
             if (chunks > 12) {
@@ -149,6 +161,10 @@ public final class MainLoop {
         else if ("walk".equals(System.getProperty("betavk.test"))) WalkTest.frame(mc);
         else if ("soak".equals(System.getProperty("betavk.test"))) SoakTest.frame(mc);   // on its own: TestHarness does not load on the older versions
         else if ("lodfly".equals(System.getProperty("betavk.test"))) LodFlyTest.frame(mc);
+        else if ("hdpack".equals(System.getProperty("betavk.test"))) HdPackTest.frame(mc);
+        else if ("menus".equals(System.getProperty("betavk.test"))) MenusTest.frame(mc);
+        else if ("parity".equals(System.getProperty("betavk.test"))) ParityTest.frame(mc);
+        else if ("flicker".equals(System.getProperty("betavk.test"))) FlickerTest.frame(mc);
         else if (System.getProperty("betavk.test") != null) TestHarness.frame(mc);
         if (Display.wasResized()) {
             mc.displayWidth = Math.max(1, Display.getWidth());
@@ -170,6 +186,12 @@ public final class MainLoop {
                 Settings.save();
             }
             Keys.modernToggleSneak(McCompat.minecraft, key, down);
+            Minecraft mc = McCompat.minecraft;
+            if (down && mc != null && mc.currentScreen == null && mc.thePlayer != null) ModLoader.key(key);
+            if (down && Mods.on("minimap") && mc != null && mc.currentScreen == null && mc.thePlayer != null) {
+                if (key == 48) Waypoints.addHere(mc);   // B
+                else if (key == 50) mc.displayGuiScreen(new Waypoints());   // M
+            }
         }
         return r;
     }

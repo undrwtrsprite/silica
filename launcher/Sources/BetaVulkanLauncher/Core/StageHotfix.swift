@@ -119,7 +119,7 @@ final class StageHotfixManager: ObservableObject {
     @discardableResult
     func checkAndApply(manifestURL: URL = StageHotfixConfig.manifestURL) async -> Bool {
         let args = CommandLine.arguments
-        if args.contains("--snapshots") || args.contains("--selftest") { return false }
+        if args.contains("--snapshots") || args.contains("--selftest") || AppPaths.isTestRun { return false }
         guard bundledStage != nil, !checking else { return false }
         checking = true
         defer { checking = false }

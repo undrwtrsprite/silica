@@ -15,6 +15,8 @@ for f in LICENSE THIRD-PARTY-NOTICES.md; do
   [ -f "../$f" ] && cp "../$f" "$APP/Contents/Resources/$f"
 done
 [ -d ../licenses ] && rm -rf "$APP/Contents/Resources/licenses" && cp -R ../licenses "$APP/Contents/Resources/licenses"
+# a release is not a dev build
+/usr/libexec/PlistBuddy -c 'Delete :SilicaDevBuild' "$APP/Contents/Info.plist" 2>/dev/null || true
 codesign --force --deep --sign - "$APP"
 codesign --verify --deep --strict "$APP"
 

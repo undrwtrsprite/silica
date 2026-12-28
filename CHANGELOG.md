@@ -4,6 +4,63 @@
 
 Every migrated or rewritten class is listed below alongside release history.
 
+## v0.4.0 — The Toybox Update
+
+Silica's extras are now mods you pick yourself, with a minimap, a mod API, sharper texture packs, and a lot more speed.
+
+### New: Mods
+
+- **Pick your extras.** A new Mods page switches optional features on and off, each with a short video of what it does.
+- **Chosen during setup.** The last setup step shows the mods as a carousel, with a Show all view to zoom out and jump between them.
+- **Nine to start:** Inventory Tools, Pick Block, Daytime Bed Spawn, Distant Terrain, Better Grass, Connected Textures, Chunk Animation, Minimap & Waypoints, and Commands & Flight.
+- **Connected Textures:** glass side by side becomes one window, and bookshelves join up with packs that draw it (a `ctm.png`). It starts off: turn it on in Video Settings, whenever you like.
+- **Community mods (experimental):** drop in a Silica mod, or add a classic Beta 1.7.3 jar mod. Back up your game folder first.
+
+### New: Texture packs
+
+- **Sharper packs work on every version** from Alpha 1.0 to Beta 1.7.3, with their own animated water, lava, fire and portals, smooth held items, and their own compass and clock (the things MCPatcher and OptiFine used to add).
+- **Modern resource packs** (1.13 and later) work as texture packs.
+- **A new Textures tab** in the launcher: add or drop any pack, it is converted to one the game can read, and you pick which to play with.
+- **Alpha 1.0 and 1.1 get a Texture Pack button** in Options.
+- **Pack letters.** A texture pack's own font shows as soon as the pack is loaded.
+
+### New in game
+
+- **The same menus on every version.** Video Settings, Controls and Music and Sounds now put each button in the same place from Alpha 1.0 to Beta 1.7.3. Older versions gain the Chunk Animation switch, and Alpha 1.0 gains mouse sensitivity and Music and Sound volume sliders.
+- **Minimap and waypoints,** with markers that float over each saved spot.
+- **Discord status** showing your version and what you are doing. Turn it off in Settings under Privacy.
+- **Toggle sneak** is now a button in the Controls screen.
+
+### Performance
+
+- **Less work for every frame:** the game now decides what to draw far less often while you stand, walk or look slowly, and no longer asks what dimension you are in the slow way many times a frame.
+- **Distant terrain is much lighter** at every setting, and pieces with nothing solid in them are no longer rebuilt over and over.
+- **Older versions save and generate chunks in the background,** as Beta 1.7.3 does, so exploring hitches less.
+- **Lighting updates keep to their time budget,** removing some long stalls on Alpha.
+
+### For mod makers
+
+- **A mod API** (`dev.betavk.api`) and a `new-mod.sh` starter. See docs/MODDING.md.
+
+### A fresher launcher
+
+- **Redesigned Settings, Advanced, Benchmark and Logs pages,** with cards that line up.
+- **A new Play card:** a silicon wafer that turns into a world and back.
+- **A new version card** where a toy train delivers the bricks that build the number.
+
+### Fixes
+
+- **No more flickering light** across the screen, seen most on Alpha.
+- **Screenshots (F2)** save what you see at any frame rate.
+- **Distant terrain keeps up with your building,** instead of showing blocks you have since changed.
+- **Distant terrain reads your saved world on Alpha and Beta 1.2 and older,** so places you have built look right from afar.
+- **Water and lava** no longer behave oddly while distant terrain is being made.
+- **Fog with Distant Terrain** ends where the terrain does, holds still as you travel, and has no more dark strips or floating patches.
+- **Distant water** no longer shimmers into horizontal stripes, and Alpha 1.0 and 1.1 distant terrain has its caves.
+- **Zoom** starts at the same distance each time instead of remembering your last scroll.
+- **Music & Sounds:** Done now works with the mouse.
+- **Setup no longer jitters** while the download numbers count.
+
 ## v0.3.9 — The Little Sprout Update
 
 Chunks can now sprout up out of the ground, LODs lose their holes, and Alpha runs much smoother.

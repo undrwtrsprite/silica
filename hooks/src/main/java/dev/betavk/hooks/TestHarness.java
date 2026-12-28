@@ -55,7 +55,12 @@ final class TestHarness {
             check("sensitivity reads " + s0 + " / " + s50 + " / " + s100 + " and the default turn constant is " + OptionsScreens.turnConstant(0.5F),
                     s50.equals("Sensitivity: 100%") && s0.equals("Sensitivity: 6%") && s100.equals("Sensitivity: 1600%") && Math.abs(OptionsScreens.turnConstant(0.5F) - 8.0F) < 0.001F);
             Display.captureNextFrame(DIR + "/options.png");
-            if (controls != null) go.actionPerformed(controls);
+        }
+        // a frame later: leaving in the same frame would put the Controls screen in the Options picture
+        if (frame == 21 && mc.currentScreen instanceof net.minecraft.src.GuiOptions go) {
+            for (Object o : java.util.List.copyOf(go.controlList)) {
+                if (o instanceof net.minecraft.src.GuiButton b && b.id == 100) go.actionPerformed(b);
+            }
         }
         if (frame == 22 && mc.currentScreen instanceof net.minecraft.src.GuiControls controls) {
             net.minecraft.src.GuiSlider sensitivity = null;
@@ -110,6 +115,8 @@ final class TestHarness {
                 check("Continuous Music starts a track without waiting",
                         continuous.displayString.equals("Continuous Music: On") && net.minecraft.src.SoundManager.sndSystem.playing("BgMusic"));
             }
+            Mods.enabled = Mods.parse(Mods.DEFAULTS + ",bettergrass,chunkanimation,connectedtextures");
+            Mods.apply();
             master.mousePressed(mc, master.xPosition + 4 + (int) (0.25F * (master.width - 8)), master.yPosition + 5);
             master.mouseReleased(0, 0);
             check("master volume slider sets " + Opts.master + " (expect 0.25)", Math.abs(Opts.master - 0.25F) < 0.02F);
@@ -147,6 +154,22 @@ final class TestHarness {
                 check("Beta positional audio: gain " + nearby + " at 4 blocks and " + atRange + " at 16 blocks",
                         Math.abs(nearby - 0.75F) < 0.001F && atRange == 0.0F);
             }
+        }
+        if (frame == 33) {
+            var back = new net.minecraft.src.GuiOptions(null, gs);
+            var au = new AudioScreen(back, gs);
+            mc.displayGuiScreen(au);
+            for (Object o : au.controlList) {
+                if (o instanceof net.minecraft.src.GuiButton b && b.id == 200) au.actionPerformed(b);
+            }
+            check("Done leaves Music & Sounds", mc.currentScreen == back);
+            float start = Zoom.level();
+            Zoom.testHeld = true;
+            Zoom.scroll(120);
+            check("scrolling changes the zoom distance", Zoom.level() != start);
+            Zoom.testHeld = false;
+            Zoom.update(mc.entityRenderer, 1.0F);
+            check("letting go of zoom forgets the distance", Zoom.level() == start);
         }
         if (frame == 35) {
             mc.displayGuiScreen(new WorldOptionsScreen(null, gs));
@@ -189,16 +212,28 @@ final class TestHarness {
             check("Video Settings has Better Grass button", bgBtn != null);
             if (bgBtn != null) {
                 vs.actionPerformed(bgBtn);
-                check("Better Grass cycles to Fast: " + Opts.betterGrass, Opts.betterGrass == 1);
+                check("Better Grass switches to Fast: " + Opts.betterGrass, Opts.betterGrass == 1);
                 vs.actionPerformed(bgBtn);
                 check("Better Grass cycles to Fancy: " + Opts.betterGrass, Opts.betterGrass == 2);
             }
-            net.minecraft.src.GuiButton riseBtn = null;
-            for (Object o : vs.controlList) if (o instanceof net.minecraft.src.GuiButton b && b.id == 308) riseBtn = b;
-            check("Chunk Animation button, OFF by default", riseBtn != null && !Opts.chunkAnimation && riseBtn.displayString.equals("Chunk Animation: OFF"));
-            if (riseBtn != null) {
-                vs.actionPerformed(riseBtn);
-                check("Chunk Animation switches ON", Opts.chunkAnimation);
+            net.minecraft.src.GuiButton ctBtn = null;
+            for (Object o : vs.controlList) if (o instanceof net.minecraft.src.GuiButton b && b.id == 308) ctBtn = b;
+            check("Video Settings has a Connected Textures button while the mod is on", ctBtn != null);
+            if (ctBtn != null) {
+                boolean joined = Opts.connectedTextures;
+                vs.actionPerformed(ctBtn);
+                check("the Connected Textures button switches it", Opts.connectedTextures != joined);
+                net.minecraft.src.GuiButton again = null;   // pressing rebuilds the list, so find the new button before pressing
+                for (Object o : vs.controlList) if (o instanceof net.minecraft.src.GuiButton b && b.id == 308) again = b;
+                if (again != null) vs.actionPerformed(again);
+                check("and switches it back", Opts.connectedTextures == joined);
+            }
+            net.minecraft.src.GuiButton rise = null;
+            for (Object o : vs.controlList) if (o instanceof net.minecraft.src.GuiButton b && b.id == 309) rise = b;
+            check("Video Settings has a Chunk Animation button, starting OFF", rise != null && !Opts.chunkAnimation);
+            if (rise != null) {
+                vs.actionPerformed(rise);
+                check("the Chunk Animation button switches it on", Opts.chunkAnimation);
             }
             StringBuilder labels = new StringBuilder();
             gs.guiScale = 0;
@@ -235,10 +270,22 @@ final class TestHarness {
                         else if (b.id == 200) doneBtn = b;
                     }
                 }
-                check("LodOptionsScreen has Enable, Extra Chunks, LOD Detail, and Done", enableBtn != null && extraSlider != null && qualityBtn != null && doneBtn != null);
-                check("LOD starts OFF by default: " + Opts.effectiveLodChunks(gs), !Opts.lodEnabled && Opts.effectiveLodChunks(gs) == 0 && !extraSlider.enabled);
-                lo.actionPerformed(enableBtn);
-                check("LOD toggle turns ON cleanly", Opts.lodEnabled && extraSlider.enabled);
+                check("LodOptionsScreen has an on/off switch, Extra Chunks, LOD Detail and Done", enableBtn != null && extraSlider != null && qualityBtn != null && doneBtn != null);
+                check("LODs are on with their mod", Opts.lodEnabled && extraSlider.enabled);
+            for (int press = 0; press < 2; press++) {
+                net.minecraft.src.GuiButton lodSwitch = null;
+                for (Object o : ((net.minecraft.src.GuiScreen) mc.currentScreen).controlList) {
+                    if (o instanceof net.minecraft.src.GuiButton b && b.id == 340) lodSwitch = b;
+                }
+                if (lodSwitch == null) {
+                    check("LOD Settings has an ON/OFF button", false);
+                    break;
+                }
+                ((LodOptionsScreen) mc.currentScreen).actionPerformed(lodSwitch);
+                Mods.apply();   // as on the next launch: the player's choice has to survive it
+                check("LOD button " + (press == 0 ? "switches distant terrain off and it stays off" : "switches it back on"),
+                        Opts.lodEnabled == (press == 1) && Opts.lodSwitch == (press == 1));
+            }
                 extraSlider.mousePressed(mc, extraSlider.xPosition + extraSlider.width - 4, extraSlider.yPosition + 5);
                 extraSlider.mouseReleased(0, 0);
                 check("Extra Chunks slider sets +128 past Render Distance: " + Opts.effectiveLodChunks(gs), Opts.lodChunks == 128 && Opts.effectiveLodChunks(gs) == 148);
@@ -906,6 +953,127 @@ final class TestHarness {
     }
 
     /** -Dbetavk.test=f3: a picture of the F3 screen (to /tmp/f3.png). */
+    private static final java.util.List<String> discordFrames = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+
+    /** A stand-in for the Discord app: accepts one connection on a local socket, records what arrives and answers each frame. */
+    private static void fakeDiscord() {
+        try {
+            java.nio.file.Path dir = java.nio.file.Files.createTempDirectory(java.nio.file.Path.of("/tmp"), "sd");
+            var socket = dir.resolve("discord-ipc-0");
+            var server = java.nio.channels.ServerSocketChannel.open(java.net.StandardProtocolFamily.UNIX);
+            server.bind(java.net.UnixDomainSocketAddress.of(socket));
+            System.setProperty("betavk.discord.app", "1234567890");
+            System.setProperty("betavk.discord.dir", dir.toString());
+            System.setProperty("betavk.version", "b1.7.3");
+            Thread t = new Thread(() -> {
+                try (var c = server.accept()) {
+                    while (true) {
+                        var head = java.nio.ByteBuffer.allocate(8).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                        while (head.hasRemaining()) if (c.read(head) < 0) { discordFrames.add("closed"); return; }
+                        var body = java.nio.ByteBuffer.allocate(head.getInt(4));
+                        while (body.hasRemaining()) if (c.read(body) < 0) return;
+                        discordFrames.add(new String(body.array(), java.nio.charset.StandardCharsets.UTF_8));
+                        var reply = java.nio.ByteBuffer.allocate(10).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                        reply.putInt(1).putInt(2).put((byte) '{').put((byte) '}').flip();
+                        while (reply.hasRemaining()) c.write(reply);
+                    }
+                } catch (java.io.IOException e) {
+                    discordFrames.add("closed");
+                }
+            });
+            t.setDaemon(true);
+            t.start();
+        } catch (java.io.IOException e) {
+            check("stand-in Discord socket: " + e, false);
+        }
+    }
+
+    /** -Dbetavk.test=addons: the minimap with a waypoint, the waypoint screen, and Discord status against a stand-in socket. */
+    private static void addonsTest(Minecraft mc) {
+        frame++;
+        var gs = mc.gameSettings;
+        if (frame == 1) fakeDiscord();
+        if (frame == 5) {
+            mc.playerController = new net.minecraft.src.PlayerControllerSP(mc);
+            gs.difficulty = 0;
+            Mods.enabled = Mods.parse(Mods.DEFAULTS + ",minimap,discord");
+            mc.startWorld("addonstest", "addonstest", 1337L);
+            mc.displayGuiScreen(null);
+        }
+        if (frame == 200) {
+            Waypoints.of(mc).clear();
+            Waypoints.addHere(mc);
+            var p = mc.thePlayer;
+            p.setPosition(p.posX + 12, p.posY + 4, p.posZ + 8);
+            p.rotationPitch = 20.0F;
+        }
+        if (frame > 320 && frame < 329) {   // look straight at the waypoint
+            var p = mc.thePlayer;
+            var w = Waypoints.of(mc).get(0);
+            double dx = w.x() + 0.5 - p.posX, dy = w.y() + 2.0 - p.posY, dz = w.z() + 0.5 - p.posZ;
+            p.rotationYaw = p.prevRotationYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+            p.rotationPitch = p.prevRotationPitch = (float) -Math.toDegrees(Math.atan2(dy, Math.hypot(dx, dz)));
+            p.prevPosX = p.lastTickPosX = p.posX;
+            p.prevPosY = p.lastTickPosY = p.posY = 100.0;
+            p.prevPosZ = p.lastTickPosZ = p.posZ;
+            p.motionY = 0.0;
+        }
+        if (frame == 327) {
+            var w = Waypoints.of(mc).get(0);
+            float[] at = WaypointMarkers.project(mc, w, 1.0F, 1000, 600);
+            check("the marker of the waypoint looked at is in the middle of the screen", at != null && Math.abs(at[0] - 500) < 12 && Math.abs(at[1] - 300) < 30);
+            Display.captureNextFrame(DIR + "/marker.png");
+        }
+        if (frame > 5 && frame < 700) mc.guiAchievement = new net.minecraft.src.GuiAchievement(mc);   // no pop-ups over the map
+        if (frame == 320) {
+            mc.thePlayer.fallDistance = 0.0F;
+            var list = Waypoints.of(mc);
+            check("one waypoint saved", list.size() == 1);
+            var dir = McCompat.saveDirectory(mc.theWorld);
+            check("waypoint file written in the world folder", dir != null && new java.io.File(dir, "silica-waypoints.txt").length() > 0);
+            Display.captureNextFrame(DIR + "/minimap.png");
+        }
+        if (frame < 320 && frame > 200) {   // held in the air so the picture shows the land, not the inside of a hill
+            var p = mc.thePlayer;
+            p.setPosition(p.posX, 100.0, p.posZ);
+            p.motionY = 0.0;
+            p.fallDistance = 0.0F;
+            p.rotationPitch = 30.0F;
+        }
+        if (frame == 330) mc.displayGuiScreen(new Waypoints());
+        if (frame == 345) Display.captureNextFrame(DIR + "/waypoints.png");
+        if (frame == 355) mc.displayGuiScreen(null);
+        if (frame == 400) Mods.enabled = Mods.parse(Mods.DEFAULTS + ",minimap");
+        if (frame == 700) {
+            String all = String.join(" ", discordFrames);
+            check("Discord handshake sent", all.contains("\"client_id\":\"1234567890\""));
+            check("Discord shows the version and mode", all.contains("Minecraft Beta 1.7.3") && all.contains("Singleplayer"));
+            check("switching Discord off closes the connection", all.contains("closed"));
+            Waypoints.of(mc).clear();
+            System.exit(0);
+        }
+    }
+
+    /** -Dbetavk.test=modapi: a mod made by website/new-mod.sh loads, draws and answers its chat command. */
+    private static void modApi(Minecraft mc) {
+        frame++;
+        if (frame == 5) {
+            mc.playerController = new net.minecraft.src.PlayerControllerSP(mc);
+            mc.gameSettings.difficulty = 0;
+            mc.startWorld("modapi", "modapi", 1337L);
+            mc.displayGuiScreen(null);
+        }
+        if (frame == 100) {
+            ModLoader.load(mc, System.getProperty("betavk.testmod", ""));
+        }
+        if (frame == 130) {
+            check("the mod's chat command is answered", Commands.run(mc, "/hello"));
+            check("an unknown command is left to the game's commands", !ModLoader.command("/nosuch"));
+        }
+        if (frame == 150) Display.captureNextFrame(DIR + "/mod.png");
+        if (frame == 160) System.exit(0);
+    }
+
     private static void f3(Minecraft mc) {
         frame++;
         if (frame == 5) {
@@ -1503,6 +1671,18 @@ final class TestHarness {
         }
         if ("worlds".equals(System.getProperty("betavk.test"))) {
             worlds(mc);
+            return;
+        }
+        if ("addons".equals(System.getProperty("betavk.test"))) {
+            addonsTest(mc);
+            return;
+        }
+        if ("modclips".equals(System.getProperty("betavk.test"))) {
+            ModClips.tick(mc, DIR);
+            return;
+        }
+        if ("modapi".equals(System.getProperty("betavk.test"))) {
+            modApi(mc);
             return;
         }
         if ("f3".equals(System.getProperty("betavk.test"))) {

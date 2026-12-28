@@ -256,19 +256,15 @@ public final class CaveCull {
         return s > 0;
     }
 
-    private static boolean planesMatch(float[][] fr) {
-        float[] p = fr[0];
-        if (p[0] != f0a || p[1] != f0b || p[2] != f0c || p[3] != f0d) return false;
-        p = fr[1];
-        if (p[0] != f1a || p[1] != f1b || p[2] != f1c || p[3] != f1d) return false;
-        p = fr[2];
-        if (p[0] != f2a || p[1] != f2b || p[2] != f2c || p[3] != f2d) return false;
-        p = fr[3];
-        if (p[0] != f3a || p[1] != f3b || p[2] != f3c || p[3] != f3d) return false;
-        p = fr[4];
-        if (p[0] != f4a || p[1] != f4b || p[2] != f4c || p[3] != f4d) return false;
-        p = fr[5];
-        return p[0] == f5a && p[1] == f5b && p[2] == f5c && p[3] == f5d;
+    /** The view has barely turned or shifted since the planes in use were loaded. */
+    private static boolean planesNear(float[][] fr) {
+        return near(fr[0], f0a, f0b, f0c, f0d) && near(fr[1], f1a, f1b, f1c, f1d) && near(fr[2], f2a, f2b, f2c, f2d)
+                && near(fr[3], f3a, f3b, f3c, f3d) && near(fr[4], f4a, f4b, f4c, f4d) && near(fr[5], f5a, f5b, f5c, f5d);
+    }
+
+    private static boolean near(float[] p, float a, float b, float c, float d) {
+        return Math.abs(p[0] - a) <= REUSE_TURN && Math.abs(p[1] - b) <= REUSE_TURN && Math.abs(p[2] - c) <= REUSE_TURN
+                && Math.abs(p[3] - d) <= 0.5F;
     }
 
     private static void loadPlanes(float[][] fr) {
@@ -286,8 +282,8 @@ public final class CaveCull {
         if (st == -frameId) return false;
         boolean inside;
         if (fr != null) {
-            double x0 = px + baseX, y0 = py + baseY, z0 = pz + baseZ;
-            double x1 = x0 + 28.0, y1 = y0 + 28.0, z1 = z0 + 28.0;
+            double x0 = px + baseX - REUSE_MARGIN, y0 = py + baseY - REUSE_MARGIN, z0 = pz + baseZ - REUSE_MARGIN;
+            double x1 = x0 + 28.0 + 2 * REUSE_MARGIN, y1 = y0 + 28.0 + 2 * REUSE_MARGIN, z1 = z0 + 28.0 + 2 * REUSE_MARGIN;
             inside = f0a * (f0a >= 0f ? x1 : x0) + f0b * (f0b >= 0f ? y1 : y0) + f0c * (f0c >= 0f ? z1 : z0) + f0d > 0.0
                   && f1a * (f1a >= 0f ? x1 : x0) + f1b * (f1b >= 0f ? y1 : y0) + f1c * (f1c >= 0f ? z1 : z0) + f1d > 0.0
                   && f2a * (f2a >= 0f ? x1 : x0) + f2b * (f2b >= 0f ? y1 : y0) + f2c * (f2c >= 0f ? z1 : z0) + f2d > 0.0
@@ -322,6 +318,17 @@ public final class CaveCull {
         static void inc(RenderGlobal rg) { rg.frustrumCheckOffset++; }
     }
 
+    /**
+     * A culling result is kept while the camera stays close to where it was made: walking and slow looking then cost nothing. The boxes tested
+     * are grown by REUSE_MARGIN, more than a section at the far plane can move across the screen within REUSE_MOVE and REUSE_TURN.
+     */
+    private static final double REUSE_MOVE = 0.75, REUSE_MARGIN = 3.0;
+    private static final float REUSE_TURN = 0.006F;   // radians, about a third of a degree
+
+    private static boolean sameSection(double a, double b) {
+        return MathHelper.floor_double(a) >> 4 == MathHelper.floor_double(b) >> 4;
+    }
+
     /** replaceBody of RenderGlobal.clipRenderersByFrustrum: frustum + cave culling on reachable sections only. */
     public static void clipAndCull(RenderGlobal rg, ICamera cam, float pt) {
         WorldRenderer[] wrs = rg.worldRenderers;
@@ -352,8 +359,9 @@ public final class CaveCull {
         double camZ = ent.prevPosZ + (ent.posZ - ent.prevPosZ) * pt;
         float farPlane = dev.betavk.lod.LodEngine.effectiveFarPlane(rg.mc, dev.betavk.hooks.Opts.effectiveFarPlane(rg.mc.gameSettings));
         if (!wasFallback && fr != null && visVersion == cachedVisVersion && N == cachedN && farPlane == cachedFarPlane
-                && camX == cachedCamX && camY == cachedCamY && camZ == cachedCamZ
-                && rg.worldRenderersToUpdate.isEmpty() && planesMatch(fr.clippingHelper.frustum)) {
+                && Math.abs(camX - cachedCamX) + Math.abs(camY - cachedCamY) + Math.abs(camZ - cachedCamZ) <= REUSE_MOVE
+                && sameSection(camX, cachedCamX) && sameSection(camY, cachedCamY) && sameSection(camZ, cachedCamZ)
+                && planesNear(fr.clippingHelper.frustum)) {
             return;
         }
         if (fr != null) loadPlanes(fr.clippingHelper.frustum);
@@ -487,7 +495,7 @@ public final class CaveCull {
                 }
             }
         }
-        if (fr != null && rg.worldRenderersToUpdate.isEmpty()) {
+        if (fr != null) {
             cachedVisVersion = visVersion;
             cachedN = N;
             cachedFarPlane = farPlane;

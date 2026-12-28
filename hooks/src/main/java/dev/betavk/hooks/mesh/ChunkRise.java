@@ -27,6 +27,18 @@ public final class ChunkRise {
         Arrays.fill(column, Long.MIN_VALUE);
     }
 
+    /** When a clip is being recorded, the time of the frame being drawn, so the rise is even however long each frame takes. 0 otherwise. */
+    public static long recordingClock;
+
+    private static long now() {
+        return recordingClock != 0L ? recordingClock : System.nanoTime();
+    }
+
+    /** Forgets which columns have risen, so that rebuilding the renderers plays the rise again where the player stands. */
+    public static void forget() {
+        Arrays.fill(column, Long.MIN_VALUE);
+    }
+
     private static int slot(WorldRenderer w) {
         return ((w.posX >> 4) & 63) | (((w.posZ >> 4) & 63) << 6);
     }
@@ -51,13 +63,13 @@ public final class ChunkRise {
         column[s] = k;
         double dx = w.posX + 8 - viewX, dz = w.posZ + 8 - viewZ;
         boolean atOnce = dx * dx + dz * dz < NEAR * NEAR || dev.betavk.lod.LodEngine.hasStandIn(w.posX >> 4, w.posZ >> 4);
-        started[s] = atOnce ? 0L : System.nanoTime();
+        started[s] = atOnce ? 0L : now();
     }
 
     /** True while the section is still on its way up (the distant-terrain stand-in stays until then). */
     public static boolean rising(WorldRenderer w) {
         int s = slot(w);
-        return started[s] != 0L && column[s] == key(w) && System.nanoTime() - started[s] < NANOS;
+        return started[s] != 0L && column[s] == key(w) && now() - started[s] < NANOS;
     }
 
     /** As the batches place a section (its list holds positions within a 1024-block square); the game's own offset fields differ between versions. */
@@ -66,7 +78,7 @@ public final class ChunkRise {
     }
 
     static void draw(WorldRenderer w, int list, double camX, double camY, double camZ) {
-        double left = 1.0 - Math.min(1.0, (System.nanoTime() - started[slot(w)]) / (double) NANOS);
+        double left = 1.0 - Math.min(1.0, (now() - started[slot(w)]) / (double) NANOS);
         Gfx.glPushMatrix();
         place(w, camX, camY + DEPTH * left * left * left, camZ);
         Gfx.glCallList(list);

@@ -15,7 +15,8 @@ public final class Zoom {
     }
 
     private static boolean handPass;
-    private static float factor = 1.0F, level = 0.3F;
+    private static final float DEFAULT_LEVEL = 0.3F;
+    private static float factor = 1.0F, level = DEFAULT_LEVEL;
     private static long lastNs;
 
     /** Test hook: pretends the zoom key is held. */
@@ -32,9 +33,15 @@ public final class Zoom {
         long now = System.nanoTime();
         float dt = lastNs == 0L ? 0.016F : Math.min(0.1F, (now - lastNs) / 1.0E9F);
         lastNs = now;
-        float target = held() ? level : 1.0F;
+        boolean held = held();
+        if (!held) level = DEFAULT_LEVEL;   // every new zoom starts at the same distance
+        float target = held ? level : 1.0F;
         factor += (target - factor) * Math.min(1.0F, 14.0F * dt);
         if (Math.abs(target - factor) < 0.002F) factor = target;
+    }
+
+    static float level() {
+        return level;
     }
 
     /** True when the wheel was used for zooming (so the hotbar must not change). */

@@ -492,7 +492,7 @@ footer { padding: 0 var(--gutter) 48px; color: var(--dim); font-size: 14px; line
 .legend i.now { border-color: var(--accent); }
 .legend i.next { border-color: #cfd6dd; }
 .tree-wrap { display: grid; grid-template-columns: 1fr; overflow: hidden; }
-.tree { position: relative; display: grid; grid-template-columns: 112px repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(134px, auto)); align-items: start; justify-items: center; padding: 30px 24px 20px 26px; background-image: linear-gradient(rgba(255, 255, 255, .025) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, .025) 1px, transparent 1px); background-size: 24px 24px; }
+.tree { position: relative; display: grid; grid-template-columns: 112px repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(5, minmax(134px, auto)); align-items: start; justify-items: center; padding: 30px 24px 20px 26px; background-image: linear-gradient(rgba(255, 255, 255, .025) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, .025) 1px, transparent 1px); background-size: 24px 24px; }
 .wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .wires .w { fill: none; stroke: rgba(255, 255, 255, .13); stroke-width: 3; stroke-dasharray: 6 5; }
 .wires .w.on { stroke: var(--accent); filter: drop-shadow(0 0 5px rgba(123, 201, 111, .6)); animation: flow 1.1s linear infinite; }
@@ -618,7 +618,7 @@ footer { padding: 0 var(--gutter) 48px; color: var(--dim); font-size: 14px; line
   .js .rail-track.in::after { transform: scaleY(1); }
   .stop { padding: 3px 0 38px 56px; }
   .band { height: 120px; }
-  .tree { overflow-x: auto; -webkit-overflow-scrolling: touch; grid-template-columns: 74px repeat(4, 112px); grid-template-rows: repeat(4, minmax(112px, auto)); padding: 16px 14px 12px 14px; }
+  .tree { overflow-x: auto; -webkit-overflow-scrolling: touch; grid-template-columns: 74px repeat(4, 112px); grid-template-rows: repeat(5, minmax(112px, auto)); padding: 16px 14px 12px 14px; }
   .lane { font-size: 11px; margin-top: 22px; }
   .nbtn { max-width: 108px; gap: 8px; padding: 4px; } .nbtn .tile { width: 48px; height: 48px; }
   .nbtn .tile .ico { width: 22px; height: 22px; }
@@ -656,3 +656,7 @@ footer { padding: 0 var(--gutter) 48px; color: var(--dim); font-size: 14px; line
 .doc a, .docpage footer a { color: var(--accent); }
 .doc b { color: var(--text); }
 .docpage footer { border-top: 0; text-align: center; padding-top: 30px; }
+
+/* code blocks on the Mods page */
+.doc-section pre{margin:14px 0;padding:14px 16px;overflow-x:auto;border:1px solid rgba(255,255,255,.085);border-radius:12px;background:#10141a;line-height:1.65}
+.doc-section pre code{display:block;padding:0;border:0;background:none;white-space:pre;font-size:13px}

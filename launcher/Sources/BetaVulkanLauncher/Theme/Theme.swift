@@ -400,3 +400,97 @@ struct MarkdownView: View {
         return Text(attributed)
     }
 }
+
+/// Two columns of cards that always end on the same line: the last card on each side stretches (give it `.frame(maxHeight: .infinity)`
+/// before its `surface()`). Every side-by-side page uses this.
+struct FlushColumns<Left: View, Right: View>: View {
+    var leftWidth: CGFloat
+    @ViewBuilder var left: Left
+    @ViewBuilder var right: Right
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            VStack(spacing: 10) { left }.frame(width: leftWidth)
+            VStack(spacing: 14) { right }.frame(maxWidth: .infinity)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The list of a page's sections, in a card: an icon tile and a name per row, as on the Mods page.
+struct SectionList<Value: Hashable>: View {
+    let items: [(value: Value, title: String, symbol: String)]
+    @Binding var selection: Value
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 2) {
+            ForEach(items, id: \.value) { item in
+                let on = selection == item.value
+                Button {
+                    withAnimation(reduceMotion ? nil : LauncherMotion.change) { selection = item.value }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: item.symbol)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(on ? Theme.accent : Theme.dim)
+                            .frame(width: 26, height: 26)
+                            .background((on ? Theme.accent : Theme.dim).opacity(0.14), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        Text(item.title).font(.system(size: 13, weight: on ? .semibold : .regular)).foregroundStyle(Theme.text)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(height: 36)
+                    .background(on ? Theme.cardHigh : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(8)
+        .surface()
+    }
+}
+
+/// A large button that fills its share of a card: a big icon, title and a line about it, centred. Used where a plain button would
+/// leave a card looking bare.
+struct FillTile: View {
+    let symbol: String
+    let title: String
+    var detail: String? = nil
+    var selected = false
+    var prominent = false
+    var tint: Color = Theme.accent
+    let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
+    @Local private var hover = false
+
+    var body: some View {
+        let strong = prominent && enabled   // a dimmed green button is unreadable
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.system(size: 25, weight: .semibold))
+                    .foregroundStyle(strong ? Theme.onAccent : tint)
+                    .frame(width: 58, height: 58)
+                    .background((strong ? Theme.onAccent : tint).opacity(0.14), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                    .padding(.bottom, 4)
+                Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(strong ? Theme.onAccent : Theme.text)
+                if let detail {
+                    Text(detail).font(.system(size: 12)).foregroundStyle(strong ? Theme.onAccent.opacity(0.75) : Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .multilineTextAlignment(.center)
+            .padding(14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .surface(radius: 13, fill: strong ? Theme.accent : hover || selected ? Theme.cardHigh : Theme.cardHigh.opacity(0.6), selected: selected)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(enabled ? 1 : 0.5)
+        .onHover { hover = $0 }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}

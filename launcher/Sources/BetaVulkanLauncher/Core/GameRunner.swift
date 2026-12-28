@@ -73,7 +73,6 @@ final class GameRunner: ObservableObject {
         jvm += ["-Dbetavk.backend=\(settings.backend.rawValue)", "-Dbetavk.assets=\(AppPaths.assets.path)",
                 "-Dbetavk.meshworkers=\(settings.meshWorkers)", "-Dbetavk.genworkers=\(settings.genWorkers)", "-Dbetavk.version=\(versionID)"]
         if settings.backend == .vulkan && !settings.vsync { jvm.append("-Dbetavk.uncapped=true") }
-        if settings.showSkins == false { jvm.append("-Dbetavk.skins=off") }
         jvm.append("-Dbetavk.mods=\(settings.enabledModList)")
         jvm += extraJVM
         // Each instance keeps its own game directory so worlds and configs never mix.

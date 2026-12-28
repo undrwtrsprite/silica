@@ -59,6 +59,7 @@ Silica's extras are now mods you pick yourself, with a minimap, a mod API, sharp
 - **Distant water** no longer shimmers into horizontal stripes, and Alpha 1.0 and 1.1 distant terrain has its caves.
 - **Zoom** starts at the same distance each time instead of remembering your last scroll.
 - **Music & Sounds:** Done now works with the mouse.
+- **Skins and capes are always on:** the "Show player skins and capes" switch in Settings is gone.
 - **Setup no longer jitters** while the download numbers count.
 
 ## v0.3.9 — The Little Sprout Update

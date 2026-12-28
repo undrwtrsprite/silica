@@ -51,7 +51,6 @@ struct Settings: Codable, Equatable {
     var genWorkers = 2
     var vsync = false
     /// nil counts as on, so settings files from before this option still load
-    var showSkins: Bool? = nil
     /// nil counts as on, so settings files from before this option still load
     /// The player's mod switches (see Mods.swift); a missing id means the mod's default.
     var mods: [String: Bool]? = nil

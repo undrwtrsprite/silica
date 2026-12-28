@@ -274,11 +274,6 @@ struct SettingsView: View {
                 Toggle("", isOn: $state.settings.discordOn).toggleStyle(SilicaToggleStyle()).fixedSize()
             }
             Divider()
-            row("Show player skins and capes", "Looks up other players' skins and capes by username from Mojang.") {
-                Toggle("", isOn: Binding(get: { state.settings.showSkins != false }, set: { state.settings.showSkins = $0 }))
-                    .toggleStyle(SilicaToggleStyle()).fixedSize()
-            }
-            Divider()
             row("Share anonymous player count", "Sends a random local ID, active renderer, version, and chip family while open.") {
                 Toggle("", isOn: Binding(get: { state.settings.shareAnonymousCount != false }, set: { state.settings.shareAnonymousCount = $0 }))
                     .toggleStyle(SilicaToggleStyle()).fixedSize()

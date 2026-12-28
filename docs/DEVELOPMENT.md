@@ -25,7 +25,7 @@ The app registration needs the iOS / macOS redirect URI `msauth.dev.betavk.launc
 
 How it works: `tools/mcprep` (ASM) prepares the jar; `agent/` is a Java agent that applies the patch definitions in `hooks/` (`dev.betavk.hooks.PatchSet`) to the game's
 classes as they load; the hook classes are our own implementations (rendering workers, chunk prefetch and saves, inventory, options, HUD). `agent:selfTest` checks the patch kinds,
-`-Dbetavk.test=hud|video|inv|world|fly|lod|worlds` (see `hooks/.../TestHarness`) check the patched game. Multiplayer online-mode needs `-Dbetavk.joinUrl`. Your own skin and cape come from your signed-in profile; other players are looked up by name on Mojang's servers in the background (`dev.betavk.net.Skins`; the launcher's "Show player skins and capes" switch or `-Dbetavk.skins=off` disables it, `-Dbetavk.skinUrl`/`-Dbetavk.cloakUrl` point at your own host instead; `-Dbetavk.test=skins` checks it).
+`-Dbetavk.test=hud|video|inv|world|fly|lod|worlds` (see `hooks/.../TestHarness`) check the patched game. Multiplayer online-mode needs `-Dbetavk.joinUrl`. Your own skin and cape come from your signed-in profile; other players are looked up by name on Mojang's servers in the background (`dev.betavk.net.Skins`; always on; the developer flag `-Dbetavk.skins=off` disables it, `-Dbetavk.skinUrl`/`-Dbetavk.cloakUrl` point at your own host instead; `-Dbetavk.test=skins` checks it).
 
 ## Quality of life (patched build)
 
